@@ -1,0 +1,11 @@
+packages_dir:    /packages
+outputs_dir:     /outputs
+max_retries:     3
+ffmpeg_threads:  4
+audio_lufs:      -14
+bg_music_db:     -18
+audio_fade_ms:   30
+video_codec:     libx264
+audio_codec:     aac
+crf:             18
+preset:          slow
