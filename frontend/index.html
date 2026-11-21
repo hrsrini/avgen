@@ -5,11 +5,464 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AVGen</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            surface: '#111827',
+            panel: '#1f2937',
+            border: '#374151',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { background: #09090b; }
+    .step-done  { @apply bg-green-500; }
+    .step-active { @apply bg-blue-500 animate-pulse; }
+    .step-wait  { @apply bg-gray-600; }
+    .step-fail  { @apply bg-red-500; }
+  </style>
 </head>
-<body class="bg-gray-950 text-gray-100 min-h-screen flex items-center justify-center">
-  <div class="text-center">
-    <h1 class="text-4xl font-bold text-blue-400 mb-4">AVGen</h1>
-    <p class="text-gray-400">Dashboard coming soon.</p>
+<body class="text-gray-100 min-h-screen font-sans">
+
+<!-- ── layout ── -->
+<div class="flex h-screen overflow-hidden">
+
+  <!-- sidebar -->
+  <aside class="w-72 bg-gray-900 border-r border-gray-800 flex flex-col">
+    <div class="p-4 border-b border-gray-800 flex items-center gap-3">
+      <div class="w-8 h-8 rounded bg-blue-600 flex items-center justify-center font-bold text-sm">AV</div>
+      <span class="font-semibold text-lg">AVGen</span>
+    </div>
+
+    <div class="p-3 border-b border-gray-800">
+      <button onclick="openNewJobModal()"
+        class="w-full py-2 px-3 rounded bg-blue-600 hover:bg-blue-500 text-sm font-medium transition">
+        + New Job
+      </button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-2" id="job-list">
+      <p class="text-gray-500 text-xs px-2 py-4">Loading jobs…</p>
+    </div>
+  </aside>
+
+  <!-- main -->
+  <main class="flex-1 overflow-y-auto">
+
+    <!-- empty state -->
+    <div id="empty-state" class="flex items-center justify-center h-full">
+      <div class="text-center">
+        <div class="text-5xl mb-4">🎬</div>
+        <h2 class="text-xl font-semibold text-gray-300 mb-2">No job selected</h2>
+        <p class="text-gray-500 text-sm">Select a job from the sidebar or start a new one.</p>
+      </div>
+    </div>
+
+    <!-- job detail -->
+    <div id="job-detail" class="hidden p-6 max-w-4xl mx-auto">
+
+      <!-- header -->
+      <div class="mb-6">
+        <div class="flex items-start justify-between">
+          <div>
+            <p class="text-xs text-gray-500 uppercase tracking-wider mb-1" id="detail-client"></p>
+            <h1 class="text-2xl font-bold" id="detail-title"></h1>
+          </div>
+          <span id="detail-status-badge" class="px-3 py-1 rounded-full text-xs font-semibold"></span>
+        </div>
+      </div>
+
+      <!-- pipeline timeline -->
+      <div class="bg-gray-900 rounded-xl p-5 mb-6">
+        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Pipeline</h2>
+        <div class="flex items-center gap-0" id="pipeline-steps"></div>
+      </div>
+
+      <!-- log -->
+      <div class="bg-gray-900 rounded-xl p-5 mb-6">
+        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Log</h2>
+        <div id="log-output" class="font-mono text-xs text-gray-300 space-y-1 max-h-48 overflow-y-auto"></div>
+      </div>
+
+      <!-- approval gate -->
+      <div id="approval-panel" class="hidden bg-yellow-900/30 border border-yellow-700 rounded-xl p-5 mb-6">
+        <h2 class="text-sm font-semibold text-yellow-400 uppercase tracking-wider mb-3">Edit Plan — Review Required</h2>
+        <div id="edit-plan-content" class="text-xs font-mono text-gray-300 max-h-64 overflow-y-auto mb-4 bg-gray-950 rounded p-3"></div>
+        <div class="flex gap-3">
+          <button onclick="approveEditPlan()"
+            class="px-4 py-2 rounded bg-green-600 hover:bg-green-500 text-sm font-medium transition">
+            Approve &amp; Render
+          </button>
+          <button onclick="rejectEditPlan()"
+            class="px-4 py-2 rounded bg-red-800 hover:bg-red-700 text-sm font-medium transition">
+            Reject — Regenerate Script
+          </button>
+        </div>
+      </div>
+
+      <!-- outputs -->
+      <div id="outputs-panel" class="hidden bg-gray-900 rounded-xl p-5">
+        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Outputs</h2>
+        <div id="outputs-list" class="space-y-2"></div>
+      </div>
+
+      <!-- error -->
+      <div id="error-panel" class="hidden bg-red-900/30 border border-red-700 rounded-xl p-5 mb-6">
+        <h2 class="text-sm font-semibold text-red-400 uppercase tracking-wider mb-2">Pipeline Failed</h2>
+        <pre id="error-log" class="text-xs text-red-300 font-mono whitespace-pre-wrap max-h-40 overflow-y-auto"></pre>
+        <button onclick="resumeJob()"
+          class="mt-3 px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-sm font-medium transition">
+          Retry from last step
+        </button>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<!-- new job modal -->
+<div id="new-job-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+  <div class="bg-gray-900 rounded-xl p-6 w-full max-w-md border border-gray-700">
+    <h2 class="text-lg font-semibold mb-4">New Job</h2>
+
+    <label class="block text-xs text-gray-400 mb-1">Package folder</label>
+    <select id="package-select"
+      class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm mb-1 focus:outline-none focus:border-blue-500">
+      <option value="">Loading packages…</option>
+    </select>
+
+    <div id="package-preview" class="hidden mt-2 mb-4 text-xs text-gray-400 bg-gray-800 rounded p-3 space-y-1">
+      <div><span class="text-gray-500">Client:</span> <span id="preview-client"></span></div>
+      <div><span class="text-gray-500">Title:</span> <span id="preview-title"></span></div>
+      <div><span class="text-gray-500">Job ID:</span> <span id="preview-job-id"></span></div>
+    </div>
+
+    <div class="flex gap-3 mt-4">
+      <button onclick="startNewJob()"
+        class="flex-1 py-2 rounded bg-blue-600 hover:bg-blue-500 text-sm font-medium transition">
+        Start Pipeline
+      </button>
+      <button onclick="closeNewJobModal()"
+        class="px-4 py-2 rounded bg-gray-700 hover:bg-gray-600 text-sm transition">
+        Cancel
+      </button>
+    </div>
   </div>
+</div>
+
+<script>
+// ── state ─────────────────────────────────────────────────────────────────────
+let jobs = [];
+let selectedJobId = null;
+let ws = null;
+let packages = [];
+
+const STEPS = ["Ingest","Script","Voice","Edit Plan","Brand","Render","Review"];
+
+const STATUS_COLORS = {
+  pending:           "bg-gray-700 text-gray-300",
+  in_progress:       "bg-blue-700 text-blue-200",
+  awaiting_approval: "bg-yellow-700 text-yellow-200",
+  complete:          "bg-green-700 text-green-200",
+  failed:            "bg-red-700 text-red-200",
+};
+
+// ── init ──────────────────────────────────────────────────────────────────────
+async function init() {
+  await loadJobs();
+  setInterval(loadJobs, 10000);
+}
+
+async function loadJobs() {
+  try {
+    const res = await fetch('/api/jobs');
+    const data = await res.json();
+    jobs = data.jobs;
+    renderJobsList();
+    if (selectedJobId) {
+      const job = jobs.find(j => j.job_id === selectedJobId);
+      if (job) renderJobDetail(job);
+    }
+  } catch (e) {
+    console.error('loadJobs failed', e);
+  }
+}
+
+// ── sidebar ───────────────────────────────────────────────────────────────────
+function renderJobsList() {
+  const el = document.getElementById('job-list');
+  if (!jobs.length) {
+    el.innerHTML = '<p class="text-gray-500 text-xs px-2 py-4">No jobs yet.</p>';
+    return;
+  }
+  el.innerHTML = jobs
+    .sort((a,b) => new Date(b.updated_at) - new Date(a.updated_at))
+    .map(j => `
+      <button onclick="selectJob('${j.job_id}')"
+        class="w-full text-left px-3 py-2.5 rounded-lg mb-1 hover:bg-gray-800 transition
+               ${selectedJobId === j.job_id ? 'bg-gray-800 ring-1 ring-blue-600' : ''}">
+        <div class="flex items-center justify-between mb-0.5">
+          <span class="text-xs font-mono text-gray-500">${j.client}</span>
+          <span class="text-xs px-1.5 py-0.5 rounded ${STATUS_COLORS[j.status] || ''}">${j.status.replace('_',' ')}</span>
+        </div>
+        <p class="text-sm font-medium truncate">${j.title}</p>
+      </button>
+    `).join('');
+}
+
+// ── job detail ────────────────────────────────────────────────────────────────
+async function selectJob(jobId) {
+  selectedJobId = jobId;
+  renderJobsList();
+
+  const job = jobs.find(j => j.job_id === jobId);
+  if (job) renderJobDetail(job);
+
+  if (ws) { ws.close(); ws = null; }
+  if (job && (job.status === 'in_progress' || job.status === 'awaiting_approval')) {
+    connectWebSocket(jobId);
+  }
+}
+
+function renderJobDetail(job) {
+  document.getElementById('empty-state').classList.add('hidden');
+  document.getElementById('job-detail').classList.remove('hidden');
+
+  document.getElementById('detail-client').textContent = job.client;
+  document.getElementById('detail-title').textContent = job.title;
+
+  const badge = document.getElementById('detail-status-badge');
+  badge.textContent = job.status.replace(/_/g, ' ');
+  badge.className = `px-3 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[job.status] || ''}`;
+
+  renderPipelineSteps(job);
+
+  // approval panel
+  const approvalPanel = document.getElementById('approval-panel');
+  if (job.status === 'awaiting_approval') {
+    approvalPanel.classList.remove('hidden');
+    loadEditPlan(job.job_id);
+  } else {
+    approvalPanel.classList.add('hidden');
+  }
+
+  // error panel
+  const errorPanel = document.getElementById('error-panel');
+  if (job.status === 'failed') {
+    errorPanel.classList.remove('hidden');
+    document.getElementById('error-log').textContent = job.error_log || 'Unknown error';
+  } else {
+    errorPanel.classList.add('hidden');
+  }
+
+  // outputs
+  if (job.status === 'complete') {
+    document.getElementById('outputs-panel').classList.remove('hidden');
+    renderOutputs(job);
+  } else {
+    document.getElementById('outputs-panel').classList.add('hidden');
+  }
+}
+
+function renderPipelineSteps(job) {
+  const container = document.getElementById('pipeline-steps');
+  const step = job.current_step;
+  const failed = job.status === 'failed';
+  const complete = job.status === 'complete';
+
+  container.innerHTML = STEPS.map((label, i) => {
+    let dotClass = 'bg-gray-600';
+    let textClass = 'text-gray-500';
+
+    if (complete || i < step) {
+      dotClass = 'bg-green-500';
+      textClass = 'text-green-400';
+    } else if (i === step && !failed) {
+      dotClass = 'bg-blue-500';
+      textClass = 'text-blue-300';
+    } else if (i === step && failed) {
+      dotClass = 'bg-red-500';
+      textClass = 'text-red-400';
+    }
+
+    const connector = i < STEPS.length - 1
+      ? `<div class="flex-1 h-0.5 ${i < step || complete ? 'bg-green-500' : 'bg-gray-700'} mx-1"></div>`
+      : '';
+
+    return `
+      <div class="flex items-center ${i < STEPS.length - 1 ? 'flex-1' : ''}">
+        <div class="flex flex-col items-center">
+          <div class="w-3 h-3 rounded-full ${dotClass} mb-1"></div>
+          <span class="text-xs ${textClass} whitespace-nowrap">${label}</span>
+        </div>
+        ${connector}
+      </div>
+    `;
+  }).join('');
+}
+
+// ── log ───────────────────────────────────────────────────────────────────────
+function appendLog(message, type) {
+  const log = document.getElementById('log-output');
+  const color = type === 'step_failed' ? 'text-red-400'
+              : type === 'awaiting_approval' ? 'text-yellow-400'
+              : type === 'job_complete' ? 'text-green-400'
+              : 'text-gray-300';
+  const line = document.createElement('div');
+  line.className = color;
+  line.textContent = `› ${message}`;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+// ── websocket ─────────────────────────────────────────────────────────────────
+function connectWebSocket(jobId) {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/${jobId}`);
+
+  ws.onmessage = (e) => {
+    const event = JSON.parse(e.data);
+    appendLog(event.message, event.type);
+
+    // refresh job state from API after each event
+    loadJobs();
+
+    if (event.type === 'awaiting_approval') {
+      loadEditPlan(jobId);
+    }
+    if (event.type === 'job_complete' || event.type === 'step_failed') {
+      ws.close();
+    }
+  };
+
+  ws.onerror = () => appendLog('WebSocket error — refresh to reconnect.', 'error');
+}
+
+// ── edit plan ─────────────────────────────────────────────────────────────────
+async function loadEditPlan(jobId) {
+  try {
+    const res = await fetch(`/api/jobs/${jobId}/edit-plan`);
+    if (!res.ok) return;
+    const plan = await res.json();
+    const el = document.getElementById('edit-plan-content');
+    el.textContent = JSON.stringify(plan, null, 2);
+  } catch (e) {}
+}
+
+async function approveEditPlan() {
+  if (!selectedJobId) return;
+  await fetch(`/api/jobs/${selectedJobId}/approve`, { method: 'POST' });
+  document.getElementById('approval-panel').classList.add('hidden');
+  connectWebSocket(selectedJobId);
+  appendLog('Edit plan approved. Rendering…', 'log');
+}
+
+async function rejectEditPlan() {
+  if (!selectedJobId) return;
+  await fetch(`/api/jobs/${selectedJobId}/reject`, { method: 'POST' });
+  document.getElementById('approval-panel').classList.add('hidden');
+  connectWebSocket(selectedJobId);
+  appendLog('Edit plan rejected. Regenerating script…', 'log');
+}
+
+async function resumeJob() {
+  if (!selectedJobId) return;
+  await fetch(`/api/jobs/${selectedJobId}/resume`, { method: 'POST' });
+  connectWebSocket(selectedJobId);
+  document.getElementById('error-panel').classList.add('hidden');
+  appendLog('Resuming pipeline…', 'log');
+}
+
+// ── outputs ───────────────────────────────────────────────────────────────────
+function renderOutputs(job) {
+  const list = document.getElementById('outputs-list');
+  if (!job.outputs || !job.outputs.length) {
+    list.innerHTML = '<p class="text-gray-500 text-sm">No output files found.</p>';
+    return;
+  }
+  list.innerHTML = job.outputs.map(f => `
+    <div class="flex items-center justify-between bg-gray-800 rounded-lg px-4 py-3">
+      <div>
+        <p class="text-sm font-mono font-medium">${f.filename}</p>
+        <p class="text-xs text-gray-500">${f.ratio} · ${f.size_mb ?? '?'} MB</p>
+      </div>
+      <a href="/api/jobs/${job.job_id}/download/${f.filename}"
+        class="px-3 py-1.5 rounded bg-blue-700 hover:bg-blue-600 text-xs font-medium transition">
+        Download
+      </a>
+    </div>
+  `).join('');
+}
+
+// ── new job modal ─────────────────────────────────────────────────────────────
+async function openNewJobModal() {
+  document.getElementById('new-job-modal').classList.remove('hidden');
+  await loadPackages();
+}
+
+function closeNewJobModal() {
+  document.getElementById('new-job-modal').classList.add('hidden');
+}
+
+async function loadPackages() {
+  const sel = document.getElementById('package-select');
+  try {
+    const res = await fetch('/packages');
+    const data = await res.json();
+    packages = data.packages;
+    if (!packages.length) {
+      sel.innerHTML = '<option value="">No packages found in /packages/</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">Select a package…</option>' +
+      packages.map(p => `<option value="${p.folder}">${p.folder} — ${p.client}</option>`).join('');
+    sel.onchange = () => updatePackagePreview(sel.value);
+  } catch (e) {
+    sel.innerHTML = '<option value="">Error loading packages</option>';
+  }
+}
+
+function updatePackagePreview(folder) {
+  const pkg = packages.find(p => p.folder === folder);
+  const preview = document.getElementById('package-preview');
+  if (!pkg) { preview.classList.add('hidden'); return; }
+  preview.classList.remove('hidden');
+  document.getElementById('preview-client').textContent = pkg.client;
+  document.getElementById('preview-title').textContent = pkg.title;
+  document.getElementById('preview-job-id').textContent = pkg.job_id;
+}
+
+async function startNewJob() {
+  const folder = document.getElementById('package-select').value;
+  if (!folder) return;
+
+  closeNewJobModal();
+
+  try {
+    const res = await fetch(`/api/jobs/${folder}/start`, { method: 'POST' });
+    if (!res.ok) {
+      const err = await res.json();
+      alert(`Failed to start job: ${err.detail}`);
+      return;
+    }
+    const job = await res.json();
+    await loadJobs();
+    selectJob(job.job_id);
+  } catch (e) {
+    alert('Error starting job: ' + e.message);
+  }
+}
+
+// close modal on backdrop click
+document.getElementById('new-job-modal').addEventListener('click', function(e) {
+  if (e.target === this) closeNewJobModal();
+});
+
+init();
+</script>
 </body>
 </html>

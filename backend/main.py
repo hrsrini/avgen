@@ -1,0 +1,233 @@
+from __future__ import annotations
+import asyncio
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, BackgroundTasks, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .models import Job, JobStatus, OutputFile
+from .pipeline.runner import run_pipeline
+
+app = FastAPI(title="AVGen")
+
+# ── in-memory state ──────────────────────────────────────────────────────────
+jobs: dict[str, Job] = {}
+ws_connections: dict[str, list[WebSocket]] = {}
+
+
+# ── startup — rebuild state from job.json files ───────────────────────────────
+@app.on_event("startup")
+async def load_jobs():
+    outputs = settings.outputs_dir
+    if not outputs.exists():
+        return
+    for job_dir in outputs.iterdir():
+        if job_dir.is_dir() and (job_dir / "job.json").exists():
+            try:
+                job = Job.load(job_dir.name, outputs)
+                jobs[job.job_id] = job
+            except Exception:
+                pass
+
+
+# ── WebSocket broadcast ───────────────────────────────────────────────────────
+async def ws_broadcast(job_id: str, event: dict):
+    conns = ws_connections.get(job_id, [])
+    dead = []
+    for ws in conns:
+        try:
+            await ws.send_text(json.dumps(event))
+        except Exception:
+            dead.append(ws)
+    for d in dead:
+        conns.remove(d)
+
+
+@app.websocket("/ws/{job_id}")
+async def websocket_endpoint(websocket: WebSocket, job_id: str):
+    await websocket.accept()
+    ws_connections.setdefault(job_id, []).append(websocket)
+    try:
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        ws_connections.get(job_id, []).remove(websocket)
+
+
+# ── helpers ───────────────────────────────────────────────────────────────────
+def _parse_brief(package_path: Path) -> dict:
+    import re
+    brief_file = package_path / "brief.md"
+    if not brief_file.exists():
+        raise FileNotFoundError(f"brief.md not found in {package_path}")
+    text = brief_file.read_text(encoding="utf-8")
+    result = {}
+    for line in text.splitlines():
+        m = re.match(r"^(\w+):\s*(.+)$", line.strip())
+        if m:
+            result[m.group(1)] = m.group(2).strip()
+    return result
+
+
+def _scan_outputs(job: Job) -> list[OutputFile]:
+    out_dir = Path(job.output_path)
+    files = []
+    for ratio, name in [("16:9", "final-16x9.mp4"), ("9:16", "final-9x16.mp4")]:
+        p = out_dir / name
+        if p.exists():
+            files.append(OutputFile(
+                filename=name,
+                ratio=ratio,
+                ready=True,
+                size_mb=round(p.stat().st_size / 1_048_576, 2),
+            ))
+    return files
+
+
+# ── REST endpoints ────────────────────────────────────────────────────────────
+@app.get("/api/jobs")
+async def list_jobs():
+    return {"jobs": [j.model_dump(mode="json") for j in jobs.values()]}
+
+
+@app.get("/api/jobs/{job_id}")
+async def get_job(job_id: str):
+    if job_id not in jobs:
+        raise HTTPException(404, "Job not found")
+    return jobs[job_id].model_dump(mode="json")
+
+
+@app.post("/api/jobs/{job_id}/start")
+async def start_job(job_id: str, background_tasks: BackgroundTasks):
+    package_path = settings.packages_dir / job_id
+    if not package_path.exists():
+        raise HTTPException(404, f"Package folder '{job_id}' not found in /packages")
+
+    try:
+        brief = _parse_brief(package_path)
+    except FileNotFoundError as e:
+        raise HTTPException(400, str(e))
+
+    output_path = settings.outputs_dir / job_id
+    formats_raw = brief.get("output_formats", "[16:9]")
+    formats = [f.strip().strip("[]'\"") for f in formats_raw.split(",")]
+
+    job = Job(
+        job_id=job_id,
+        client=brief.get("client", job_id),
+        title=brief.get("title", job_id),
+        status=JobStatus.in_progress,
+        current_step=0,
+        package_path=str(package_path),
+        output_path=str(output_path),
+        formats=formats,
+        has_script=(package_path / "script.md").exists(),
+        brand_spec=str(package_path / "brand.md"),
+    )
+    jobs[job_id] = job
+    job.save()
+
+    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs)
+    return job.model_dump(mode="json")
+
+
+@app.post("/api/jobs/{job_id}/approve")
+async def approve_job(job_id: str, background_tasks: BackgroundTasks):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    if job.status != JobStatus.awaiting_approval:
+        raise HTTPException(400, f"Job is not awaiting approval (status: {job.status})")
+    job.status = JobStatus.in_progress
+    job.save()
+    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs, resume_from=5)
+    return job.model_dump(mode="json")
+
+
+@app.post("/api/jobs/{job_id}/reject")
+async def reject_job(job_id: str, background_tasks: BackgroundTasks):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    if job.status != JobStatus.awaiting_approval:
+        raise HTTPException(400, "Job is not awaiting approval")
+    job.status = JobStatus.in_progress
+    job.current_step = 1
+    job.save()
+    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs, resume_from=1)
+    return job.model_dump(mode="json")
+
+
+@app.post("/api/jobs/{job_id}/resume")
+async def resume_job(job_id: str, background_tasks: BackgroundTasks):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    if job.status not in (JobStatus.failed,):
+        raise HTTPException(400, "Only failed jobs can be resumed")
+    job.status = JobStatus.in_progress
+    job.error_log = None
+    job.save()
+    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs, resume_from=job.current_step)
+    return job.model_dump(mode="json")
+
+
+@app.get("/api/jobs/{job_id}/outputs")
+async def get_outputs(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return {"outputs": _scan_outputs(job)}
+
+
+@app.get("/api/jobs/{job_id}/download/{filename}")
+async def download_file(job_id: str, filename: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    file_path = Path(job.output_path) / filename
+    if not file_path.exists():
+        raise HTTPException(404, "File not found")
+    return FileResponse(str(file_path), filename=filename)
+
+
+@app.get("/api/jobs/{job_id}/edit-plan")
+async def get_edit_plan(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    plan_path = Path(job.output_path) / "edit_plan.json"
+    if not plan_path.exists():
+        raise HTTPException(404, "Edit plan not yet generated")
+    return json.loads(plan_path.read_text())
+
+
+@app.get("/packages")
+async def list_packages():
+    pkg_dir = settings.packages_dir
+    if not pkg_dir.exists():
+        return {"packages": []}
+    packages = []
+    for p in sorted(pkg_dir.iterdir()):
+        if p.is_dir() and (p / "brief.md").exists():
+            try:
+                brief = _parse_brief(p)
+                packages.append({
+                    "folder": p.name,
+                    "client": brief.get("client", p.name),
+                    "title": brief.get("title", p.name),
+                    "job_id": brief.get("job_id", p.name),
+                })
+            except Exception:
+                pass
+    return {"packages": packages}
+
+
+# ── static frontend ───────────────────────────────────────────────────────────
+frontend_dir = Path(__file__).parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
