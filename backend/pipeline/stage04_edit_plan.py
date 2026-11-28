@@ -34,6 +34,12 @@ async def run(job: Job, ws_broadcast) -> Job:
 
     asset_names = [Path(a).name for a in assets]
 
+    if not asset_names:
+        job.status = JobStatus.failed
+        job.error_log = "No image assets found. Add PNG/JPG slides to assets/ and re-upload the package."
+        job.save()
+        return job
+
     import anthropic
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
