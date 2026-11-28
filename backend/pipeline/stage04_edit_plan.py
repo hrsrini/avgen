@@ -1,9 +1,22 @@
 from __future__ import annotations
+import asyncio
+import base64
+import io
 import json
 import re
 from pathlib import Path
 from ..models import Job, JobStatus
 from ..config import settings
+
+
+def _encode_slide(path: Path, max_dim: int = 768) -> tuple[str, str]:
+    from PIL import Image
+    img = Image.open(path).convert("RGB")
+    if max(img.size) > max_dim:
+        img.thumbnail((max_dim, max_dim), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=80)
+    return base64.b64encode(buf.getvalue()).decode(), "image/jpeg"
 
 
 async def run(job: Job, ws_broadcast) -> Job:
@@ -37,13 +50,8 @@ async def run(job: Job, ws_broadcast) -> Job:
         job.save()
         return job
 
-    await ws_broadcast(job.job_id, {
-        "type": "log", "step": 3, "label": "Edit Plan",
-        "message": f"Building edit plan for {len(assets)} asset(s)…",
-        "ts": job.updated_at.isoformat(),
-    })
-
-    asset_names = [Path(a).name for a in assets]
+    asset_paths = [Path(a) for a in assets if Path(a).exists()]
+    asset_names = [p.name for p in asset_paths]
 
     if not asset_names:
         job.status = JobStatus.failed
@@ -51,44 +59,65 @@ async def run(job: Job, ws_broadcast) -> Job:
         job.save()
         return job
 
-    import anthropic
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    await ws_broadcast(job.job_id, {
+        "type": "log", "step": 3, "label": "Edit Plan",
+        "message": f"Building edit plan for {len(asset_names)} asset(s)…",
+        "ts": job.updated_at.isoformat(),
+    })
 
+    # build vision content: narration + all slides
     asset_list_str = "\n".join(f"  {i+1}. {name}" for i, name in enumerate(asset_names))
+    intro = (
+        f"You are a video editor creating a scene-by-scene edit plan.\n\n"
+        f"NARRATION SCRIPT:\n{script_text}\n\n"
+        f"AVAILABLE SLIDES (use ONLY these exact filenames):\n{asset_list_str}\n\n"
+        f"I am showing you each slide image so you can see its content and match it "
+        f"to the most relevant narration segment."
+    )
+    content: list[dict] = [{"type": "text", "text": intro}]
 
-    prompt = f"""You are a video editor. Create a scene-by-scene edit plan mapping narration segments to visual assets.
+    for i, slide_path in enumerate(asset_paths):
+        try:
+            b64, mime = _encode_slide(slide_path)
+            content.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": mime, "data": b64},
+            })
+        except Exception:
+            pass
+        content.append({"type": "text", "text": f"[Slide {i + 1}: {slide_path.name}]"})
 
-NARRATION SCRIPT:
-{script_text}
-
-AVAILABLE ASSETS — you MUST use ONLY these exact filenames, no others:
-{asset_list_str}
-
-Rules:
-- The "asset" field must be EXACTLY one of the filenames listed above — copy it character for character
-- Do NOT invent placeholder names like PLACEHOLDER_X — use the real filenames
-- Distribute scenes evenly: {len(asset_names)} assets, so roughly one asset per scene
+    instructions = f"""
+Now create the edit plan. Rules:
+- Divide the narration into {len(asset_names)} segments, one per slide
+- Match each narration segment to the slide whose visual content best supports it
+- The "asset" field MUST be exactly one of the filenames listed above — copy it character for character
+- Do NOT invent placeholder names
 - scene: integer (1-indexed)
-- asset: exact filename from the list above
-- start_time: float seconds from start
-- duration: float seconds this asset is shown
-- narration_segment: the script text spoken during this scene
+- asset: exact filename from the list
+- start_time: float seconds from start (cumulative)
+- duration: float seconds for this scene (narration length / number of scenes)
+- narration_segment: the portion of the script spoken during this scene
 - transition: "fade" or "cut"
-- notes: brief description of what this scene shows
+- notes: one sentence describing what this slide shows
 
 Return ONLY a valid JSON array — no markdown fences, no explanation.
 """
+    content.append({"type": "text", "text": instructions})
 
-    import asyncio
-    message = await asyncio.to_thread(
-        client.messages.create,
-        model="claude-haiku-4-5-20251001",
-        max_tokens=4096,
-        messages=[{"role": "user", "content": prompt}],
-    )
+    import anthropic
+    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+
+    def _generate():
+        return client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=4096,
+            messages=[{"role": "user", "content": content}],
+        )
+
+    message = await asyncio.to_thread(_generate)
 
     raw = message.content[0].text.strip()
-    # strip markdown fences if model added them anyway
     raw = re.sub(r"^```[a-z]*\n?", "", raw)
     raw = re.sub(r"\n?```$", "", raw)
 
@@ -100,7 +129,7 @@ Return ONLY a valid JSON array — no markdown fences, no explanation.
         job.save()
         return job
 
-    # fallback: replace any asset name not in the manifest with a real one
+    # safety fallback: replace any asset name not in the manifest
     for i, scene in enumerate(plan):
         if scene.get("asset") not in asset_names:
             scene["asset"] = asset_names[i % len(asset_names)]

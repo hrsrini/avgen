@@ -13,6 +13,15 @@ RENDER_SIZES = {
 }
 
 
+def _scale_vf(w: int, h: int) -> str:
+    if h > w:  # portrait — crop landscape source to fill the frame
+        return f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
+    return (
+        f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+    )
+
+
 def _ffmpeg(*args) -> None:
     cmd = ["ffmpeg", "-loglevel", "error", "-y", *[str(a) for a in args]]
     result = subprocess.run(cmd, capture_output=True, text=True)
@@ -54,8 +63,7 @@ def _build_video_for_ratio(
         _ffmpeg(
             "-loop", "1",
             "-i", frame_src,
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-vf", _scale_vf(w, h),
             "-t", str(duration),
             "-r", "25",
             "-c:v", vcodec,
@@ -72,8 +80,7 @@ def _build_video_for_ratio(
     if brand_manifest.get("has_intro") and brand_manifest.get("intro_path"):
         _ffmpeg(
             "-i", brand_manifest["intro_path"],
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-vf", _scale_vf(w, h),
             "-c:v", vcodec, "-preset", preset, "-crf", crf,
             "-threads", threads, "-pix_fmt", "yuv420p",
             intro_clip,
@@ -83,8 +90,7 @@ def _build_video_for_ratio(
         title_card = frames_dir / "title_card.png"
         _ffmpeg(
             "-loop", "1", "-i", title_card,
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-vf", _scale_vf(w, h),
             "-t", "3", "-r", "25",
             "-c:v", vcodec, "-preset", preset, "-crf", crf,
             "-threads", threads, "-pix_fmt", "yuv420p",
@@ -98,8 +104,7 @@ def _build_video_for_ratio(
     if brand_manifest.get("has_outro") and brand_manifest.get("outro_path"):
         _ffmpeg(
             "-i", brand_manifest["outro_path"],
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-vf", _scale_vf(w, h),
             "-c:v", vcodec, "-preset", preset, "-crf", crf,
             "-threads", threads, "-pix_fmt", "yuv420p",
             outro_clip,
@@ -108,8 +113,7 @@ def _build_video_for_ratio(
         outro_card = frames_dir / "outro_card.png"
         _ffmpeg(
             "-loop", "1", "-i", outro_card,
-            "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-                   f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+            "-vf", _scale_vf(w, h),
             "-t", str(outro_duration), "-r", "25",
             "-c:v", vcodec, "-preset", preset, "-crf", crf,
             "-threads", threads, "-pix_fmt", "yuv420p",
