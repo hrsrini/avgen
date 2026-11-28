@@ -148,7 +148,7 @@ async def approve_job(job_id: str, background_tasks: BackgroundTasks):
         raise HTTPException(400, f"Job is not awaiting approval (status: {job.status})")
     job.status = JobStatus.in_progress
     job.save()
-    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs, resume_from=5)
+    background_tasks.add_task(run_pipeline, job, ws_broadcast, jobs, resume_from=4)
     return job.model_dump(mode="json")
 
 
