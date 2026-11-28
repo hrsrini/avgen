@@ -315,7 +315,7 @@ async def run(job: Job, ws_broadcast) -> Job:
     for ratio in valid_formats:
         await ws_broadcast(job.job_id, {
             "type": "log", "step": 5, "label": "Render",
-            "message": f"Rendering {ratio} with Ken Burns + crossfades…",
+            "message": f"Rendering {ratio} with crossfade dissolves…",
             "ts": job.updated_at.isoformat(),
         })
         try:

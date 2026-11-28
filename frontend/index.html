@@ -52,6 +52,12 @@
     <div class="flex-1 overflow-y-auto p-2" id="job-list">
       <p class="text-gray-500 text-xs px-2 py-4">Loading jobs…</p>
     </div>
+    <div class="p-3 border-t border-gray-800">
+      <button onclick="showGuide()"
+        class="w-full py-2 px-3 rounded bg-gray-800 hover:bg-gray-700 text-sm text-gray-400 hover:text-gray-200 transition text-left flex items-center gap-2">
+        <span class="text-base leading-none">?</span> How to use AVGen
+      </button>
+    </div>
   </aside>
 
   <!-- main -->
@@ -63,6 +69,341 @@
         <div class="text-5xl mb-4">🎬</div>
         <h2 class="text-xl font-semibold text-gray-300 mb-2">No job selected</h2>
         <p class="text-gray-500 text-sm">Select a job from the sidebar or start a new one.</p>
+      </div>
+    </div>
+
+    <!-- ── guide panel ── -->
+    <div id="guide-panel" class="hidden p-6 max-w-3xl mx-auto pb-20">
+
+      <div class="flex items-center justify-between mb-8">
+        <div>
+          <h1 class="text-2xl font-bold">How to use AVGen</h1>
+          <p class="text-gray-500 text-sm mt-1">Everything you need to go from slides to broadcast-ready MP4.</p>
+        </div>
+        <button onclick="hideGuide()"
+          class="px-4 py-2 rounded bg-gray-800 hover:bg-gray-700 text-sm text-gray-400 hover:text-gray-200 transition">
+          ← Back
+        </button>
+      </div>
+
+      <!-- quick start -->
+      <div class="bg-gray-900 rounded-xl p-6 mb-4">
+        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-5">Quick Start — 3 Steps</h2>
+        <div class="grid grid-cols-3 gap-4">
+          <div class="bg-gray-800 rounded-lg p-4">
+            <div class="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-xs font-bold mb-3">1</div>
+            <p class="text-sm font-semibold mb-1">Create your package</p>
+            <p class="text-xs text-gray-400">A <span class="font-mono">.zip</span> containing <span class="font-mono">brief.md</span>, <span class="font-mono">brand.md</span>, and your slides in <span class="font-mono">assets/</span>.</p>
+          </div>
+          <div class="bg-gray-800 rounded-lg p-4">
+            <div class="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-xs font-bold mb-3">2</div>
+            <p class="text-sm font-semibold mb-1">Upload &amp; run</p>
+            <p class="text-xs text-gray-400">Click <strong>+ New Job</strong>, drop your zip. The 7-stage pipeline runs automatically — takes ~3–5 min.</p>
+          </div>
+          <div class="bg-gray-800 rounded-lg p-4">
+            <div class="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-xs font-bold mb-3">3</div>
+            <p class="text-sm font-semibold mb-1">Approve &amp; download</p>
+            <p class="text-xs text-gray-400">Review the edit plan after Stage 4. Approve to render, or reject to regenerate the script.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- accordion sections -->
+      <div class="space-y-2">
+
+        <!-- package structure -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-package')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">Package structure</span>
+            <span id="gs-package-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-package" class="hidden px-5 pb-5">
+            <p class="text-xs text-gray-400 mb-3">Your zip must have this layout. The top-level folder name becomes the job ID.</p>
+            <pre class="bg-gray-950 rounded-lg p-4 text-xs text-green-300 font-mono leading-relaxed">your-package.zip
+└── your-package/
+    ├── brief.md          ← project brief (required)
+    ├── brand.md          ← voice &amp; visual settings (required)
+    ├── assets/
+    │   ├── slide-01.png  ← slides exported as PNG (required)
+    │   ├── slide-02.png
+    │   └── slide-NN.png
+    └── script.md         ← custom narration (optional)</pre>
+            <div class="mt-3 bg-yellow-900/20 border border-yellow-800 rounded-lg px-4 py-3 text-xs text-yellow-300">
+              <strong>Naming matters:</strong> use zero-padded numbers — <span class="font-mono">slide-01</span>, <span class="font-mono">slide-02</span> … not <span class="font-mono">slide-1</span>, <span class="font-mono">slide-10</span>. Without zero-padding, alphabetical sort breaks the slide order.
+            </div>
+          </div>
+        </div>
+
+        <!-- brief.md -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-brief')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">brief.md — all fields</span>
+            <span id="gs-brief-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-brief" class="hidden px-5 pb-5">
+            <p class="text-xs text-gray-400 mb-3">Copy this template and fill in your details. Comments after <span class="font-mono">#</span> are stripped.</p>
+            <div class="relative">
+              <button onclick="copyGuideTemplate('tpl-brief')"
+                class="absolute top-2 right-2 px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-xs text-gray-300 transition z-10">
+                Copy
+              </button>
+              <pre id="tpl-brief" class="bg-gray-950 rounded-lg p-4 text-xs text-blue-200 font-mono leading-relaxed overflow-x-auto">job_id: acme-product-launch        # unique ID, no spaces
+client: Acme Corp                   # shown in the dashboard
+title: Product Launch Overview      # video title
+topic: Introducing our new platform to internal stakeholders
+audience: Senior managers and team leads
+tone: Professional, confident, conversational
+length_target: 2 minutes            # target narration length
+key_points: highlights the problem we solve, shows how the platform works, outlines the rollout timeline
+output_formats: 16:9 MP4            # 16:9 only</pre>
+            </div>
+            <div class="mt-4 space-y-2 text-xs text-gray-400">
+              <p><span class="font-mono text-blue-300">topic</span> — one sentence describing the subject. Claude reads this to understand context before looking at your slides.</p>
+              <p><span class="font-mono text-blue-300">audience</span> — who will watch. Affects vocabulary, depth, and assumed knowledge level in the script.</p>
+              <p><span class="font-mono text-blue-300">tone</span> — guide words: professional, conversational, formal, energetic, calm, authoritative. Use 2–3 words.</p>
+              <p><span class="font-mono text-blue-300">length_target</span> — total narration length. Roughly 150 words per minute. A 12-slide deck works best at 2–4 min.</p>
+              <p><span class="font-mono text-blue-300">key_points</span> — optional emphasis. Tells Claude what must be covered even if the slides don't spell it out.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- brand.md -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-brand')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">brand.md — all fields</span>
+            <span id="gs-brand-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-brand" class="hidden px-5 pb-5">
+            <div class="relative">
+              <button onclick="copyGuideTemplate('tpl-brand')"
+                class="absolute top-2 right-2 px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-xs text-gray-300 transition z-10">
+                Copy
+              </button>
+              <pre id="tpl-brand" class="bg-gray-950 rounded-lg p-4 text-xs text-blue-200 font-mono leading-relaxed overflow-x-auto"># Voice (ElevenLabs)
+voice_id: pNInz6obpgDQGcFmaJgB     # Adam — default professional male
+voice_stability: 0.5                # 0.0 (expressive) → 1.0 (consistent)
+voice_similarity: 0.75              # how closely it clones the original voice
+
+# Colours (hex or named: white, black, navy, blue, gray)
+background_color: #09090b
+primary_color: #3b82f6
+accent_color: #f59e0b
+
+# Logo (optional — place logo file in assets/)
+logo: none                          # or: assets/logo.png
+logo_position: top-right            # top-left / top-right / bottom-left / bottom-right
+logo_size: 120px
+logo_opacity: 0.85
+
+# Intro / Outro video bumpers (optional — MP4 files in assets/)
+intro: none                         # or: assets/intro.mp4
+outro: none                         # or: assets/outro.mp4
+
+# Captions
+captions: none                      # none | burn (embeds subtitles into video)
+subtitle_color: #ffffff
+subtitle_font_size: 28
+subtitle_position: bottom           # bottom | top
+
+# Background music (optional — MP3 file in assets/)
+bg_music: none                      # or: assets/background.mp3</pre>
+            </div>
+            <div class="mt-4 bg-blue-900/20 border border-blue-800 rounded-lg px-4 py-3 text-xs text-blue-300">
+              <strong>Finding your voice ID:</strong> log in to ElevenLabs → go to Voices → click any voice → copy the Voice ID shown in the URL or voice detail panel. The default Adam voice ID is <span class="font-mono">pNInz6obpgDQGcFmaJgB</span>.
+            </div>
+          </div>
+        </div>
+
+        <!-- pipeline stages -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-pipeline')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">The pipeline — what each stage does</span>
+            <span id="gs-pipeline-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-pipeline" class="hidden px-5 pb-5">
+            <div class="space-y-3">
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">1</div>
+                <div><p class="text-sm font-medium">Ingest</p><p class="text-xs text-gray-400 mt-0.5">Validates your package, reads slide filenames, builds the asset manifest. Fails fast if brief.md or slides are missing.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">2</div>
+                <div><p class="text-sm font-medium">Script</p><p class="text-xs text-gray-400 mt-0.5">Claude (Sonnet) <em>sees</em> every slide via vision and writes one narration section per slide. Skipped if you include <span class="font-mono">script.md</span> in your package.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">3</div>
+                <div><p class="text-sm font-medium">Voice</p><p class="text-xs text-gray-400 mt-0.5">ElevenLabs TTS converts the script to <span class="font-mono">narration.mp3</span>. Then Scribe runs on the audio to get word-level timestamps — these drive the exact per-slide durations.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-yellow-600 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">4</div>
+                <div><p class="text-sm font-medium text-yellow-300">Edit Plan ← approval gate</p><p class="text-xs text-gray-400 mt-0.5">Scribe timestamps are mapped to slides. The pipeline pauses here — you review which slide shows during which narration, and each slide's duration. Approve to continue, reject to regenerate the script.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">5</div>
+                <div><p class="text-sm font-medium">Brand</p><p class="text-xs text-gray-400 mt-0.5">Applies your logo, colour settings, and slide frames. Generates title and outro cards if no branded video files are supplied.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">6</div>
+                <div><p class="text-sm font-medium">Render</p><p class="text-xs text-gray-400 mt-0.5">ffmpeg encodes each slide with a 0.5s crossfade dissolve. Muxes the narration audio. Injects chapter markers (one per slide). Generates SRT subtitles and plain text transcript. Optionally burns captions.</p></div>
+              </div>
+              <div class="flex gap-3">
+                <div class="w-6 h-6 rounded-full bg-gray-700 flex items-center justify-center text-xs flex-shrink-0 mt-0.5">7</div>
+                <div><p class="text-sm font-medium">Review</p><p class="text-xs text-gray-400 mt-0.5">QC checks all output files. Confirms dimensions, file size, and codec. All files appear in the Outputs panel for download.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- slide best practices -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-slides')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">Slide preparation best practices</span>
+            <span id="gs-slides-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-slides" class="hidden px-5 pb-5 space-y-3 text-xs text-gray-400">
+            <div class="grid grid-cols-2 gap-3">
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="text-green-400 font-semibold mb-1">Do</p>
+                <ul class="space-y-1 list-disc list-inside">
+                  <li>Export at <strong>1920 × 1080 PNG</strong> for crisp 16:9</li>
+                  <li>Name files <span class="font-mono">slide-01.png</span> through <span class="font-mono">slide-NN.png</span></li>
+                  <li>One idea or section per slide</li>
+                  <li>Use high contrast — text should be readable even when small</li>
+                  <li>End with a CTA or summary slide</li>
+                  <li>Include visible slide titles — Claude reads them</li>
+                </ul>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="text-red-400 font-semibold mb-1">Avoid</p>
+                <ul class="space-y-1 list-disc list-inside">
+                  <li>Non-zero-padded names (<span class="font-mono">slide-1.png</span>, <span class="font-mono">slide-10.png</span> sort wrong)</li>
+                  <li>Slides dense with small text — Claude may misread it</li>
+                  <li>More than ~80 words visible on a single slide</li>
+                  <li>Slides that only have a logo or graphic with no context</li>
+                  <li>JPEG for slides with text — PNG is sharper</li>
+                </ul>
+              </div>
+            </div>
+            <div class="bg-gray-800 rounded-lg p-3">
+              <p class="text-gray-300 font-semibold mb-2">Word count guidance</p>
+              <p>ElevenLabs speaks at roughly 150 words per minute. Use this to plan your <span class="font-mono">length_target</span>:</p>
+              <div class="mt-2 font-mono grid grid-cols-3 gap-2 text-center">
+                <div class="bg-gray-900 rounded p-2"><p class="text-blue-300">2 min</p><p class="text-gray-500 text-xs mt-1">~300 words / 12 slides = ~25 words/slide</p></div>
+                <div class="bg-gray-900 rounded p-2"><p class="text-blue-300">3 min</p><p class="text-gray-500 text-xs mt-1">~450 words / 12 slides = ~37 words/slide</p></div>
+                <div class="bg-gray-900 rounded p-2"><p class="text-blue-300">5 min</p><p class="text-gray-500 text-xs mt-1">~750 words / 12 slides = ~62 words/slide</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- custom script -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-script')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">Supplying your own script</span>
+            <span id="gs-script-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-script" class="hidden px-5 pb-5">
+            <p class="text-xs text-gray-400 mb-3">Drop a <span class="font-mono">script.md</span> in your zip to skip AI generation entirely. The pipeline uses your words verbatim.</p>
+            <div class="relative">
+              <button onclick="copyGuideTemplate('tpl-script')"
+                class="absolute top-2 right-2 px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-xs text-gray-300 transition z-10">
+                Copy
+              </button>
+              <pre id="tpl-script" class="bg-gray-950 rounded-lg p-4 text-xs text-blue-200 font-mono leading-relaxed overflow-x-auto">## slide-01
+Welcome. Today we're introducing our new platform — built to solve
+the automation debt that slows every operations team down.
+
+## slide-02
+The problem is familiar. Work stalls in inboxes, approval chains
+break down, and nobody can see where things stand.
+
+## slide-03
+Traditional fixes — more headcount, more tools — don't address the
+root cause. They add complexity without visibility.</pre>
+            </div>
+            <div class="mt-3 space-y-2 text-xs text-gray-400">
+              <p>Each <span class="font-mono text-blue-300">## slide-NN</span> header marks the start of narration for that slide. The number must match the slide file (slide-01.png → ## slide-01).</p>
+              <p>Write naturally for speech, not for reading. Short sentences. No bullet points — these are spoken words.</p>
+              <p>The script is sent to ElevenLabs as-is. Avoid special characters, markdown symbols, or formatting that would sound odd when read aloud.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- output files -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-outputs')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">Output files — what you get</span>
+            <span id="gs-outputs-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-outputs" class="hidden px-5 pb-5">
+            <div class="space-y-3 text-xs">
+              <div class="flex gap-3 items-start">
+                <span class="font-mono text-blue-300 w-44 flex-shrink-0">final-16x9.mp4</span>
+                <p class="text-gray-400">Main video. 1920×1080 H.264/AAC with chapter markers — viewers can jump to any slide in VLC, QuickTime, or a browser player.</p>
+              </div>
+              <div class="flex gap-3 items-start">
+                <span class="font-mono text-blue-300 w-44 flex-shrink-0">subtitles.srt</span>
+                <p class="text-gray-400">Sentence-level subtitle file with accurate Scribe timestamps. Upload directly to SharePoint, Microsoft Teams, YouTube, or any LMS for accessibility compliance.</p>
+              </div>
+              <div class="flex gap-3 items-start">
+                <span class="font-mono text-blue-300 w-44 flex-shrink-0">transcript.txt</span>
+                <p class="text-gray-400">Full narration as plain text. Useful for email summaries, internal wikis, search indexing, or repurposing content into documents.</p>
+              </div>
+              <div class="flex gap-3 items-start">
+                <span class="font-mono text-blue-300 w-44 flex-shrink-0">final-16x9-captioned.mp4</span>
+                <p class="text-gray-400">Only generated when <span class="font-mono">captions: burn</span> is set in brand.md. White text on a semi-transparent bar burned into the video — no separate subtitle file needed by the viewer.</p>
+              </div>
+            </div>
+            <div class="mt-4 bg-gray-800 rounded-lg px-4 py-3 text-xs text-gray-400">
+              <strong class="text-gray-300">Chapter markers</strong> mean you can share a timecode link. In a browser player, right-click a chapter in the timeline. In SharePoint/Teams video player, the chapters appear as a navigation menu.
+            </div>
+          </div>
+        </div>
+
+        <!-- troubleshooting -->
+        <div class="bg-gray-900 rounded-xl overflow-hidden">
+          <button onclick="toggleGuideSection('gs-trouble')"
+            class="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-gray-800 transition">
+            <span class="font-semibold text-sm">Troubleshooting common errors</span>
+            <span id="gs-trouble-icon" class="text-gray-500 text-lg leading-none">+</span>
+          </button>
+          <div id="gs-trouble" class="hidden px-5 pb-5">
+            <div class="space-y-3 text-xs">
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">No image files found in assets/</p>
+                <p class="text-gray-400">Your zip has an <span class="font-mono">assets/</span> folder but no PNG or JPG files inside it. Check the folder name is exactly <span class="font-mono">assets</span> (lowercase) and files are <span class="font-mono">.png</span> or <span class="font-mono">.jpg</span>.</p>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">ElevenLabs ApiError 400 / invalid voice_id</p>
+                <p class="text-gray-400">The <span class="font-mono">voice_id</span> in brand.md contains extra quotes or is incorrect. Find your voice ID in the ElevenLabs dashboard and paste it without quotes.</p>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">Edit plan JSON parse error</p>
+                <p class="text-gray-400">Claude returned malformed JSON. Reject the edit plan — this triggers a fresh script regeneration which usually resolves it.</p>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">Required file missing for render: brand_manifest.json</p>
+                <p class="text-gray-400">The brand stage (Stage 5) didn't complete. Use <strong>Retry from last step</strong> — this resumes from Stage 5 without regenerating the script or audio.</p>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">Pipeline stalls at Script with no error</p>
+                <p class="text-gray-400">The WebSocket may have disconnected. Refresh the page — the pipeline continues running in the background. The job status will update when you reload.</p>
+              </div>
+              <div class="bg-gray-800 rounded-lg p-3">
+                <p class="font-mono text-red-300 mb-1">Video renders but slides are in wrong order</p>
+                <p class="text-gray-400">File naming issue. Rename slides to <span class="font-mono">slide-01.png</span>, <span class="font-mono">slide-02.png</span> … with leading zero. Without it, alphabetical sort places <span class="font-mono">slide-10</span> before <span class="font-mono">slide-2</span>.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </div>
     </div>
 
@@ -258,6 +599,43 @@ function renderJobsList() {
         <p class="text-sm font-medium truncate">${j.title}</p>
       </button>
     `).join('');
+}
+
+// ── guide panel ───────────────────────────────────────────────────────────────
+function showGuide() {
+  document.getElementById('empty-state').classList.add('hidden');
+  document.getElementById('job-detail').classList.add('hidden');
+  document.getElementById('guide-panel').classList.remove('hidden');
+}
+
+function hideGuide() {
+  document.getElementById('guide-panel').classList.add('hidden');
+  if (selectedJobId) {
+    const job = jobs.find(j => j.job_id === selectedJobId);
+    if (job) { renderJobDetail(job); return; }
+  }
+  document.getElementById('empty-state').classList.remove('hidden');
+}
+
+function toggleGuideSection(id) {
+  const content = document.getElementById(id);
+  const icon = document.getElementById(id + '-icon');
+  const open = !content.classList.contains('hidden');
+  content.classList.toggle('hidden', open);
+  if (icon) icon.textContent = open ? '+' : '−';
+}
+
+function copyGuideTemplate(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  navigator.clipboard.writeText(el.textContent).then(() => {
+    const btn = el.closest('.relative')?.querySelector('button');
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.textContent = orig; }, 1500);
+    }
+  });
 }
 
 // ── job detail ────────────────────────────────────────────────────────────────
