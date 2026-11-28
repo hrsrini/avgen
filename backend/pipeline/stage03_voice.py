@@ -44,25 +44,28 @@ async def run(job: Job, ws_broadcast) -> Job:
         "ts": job.updated_at.isoformat(),
     })
 
+    import asyncio
     from elevenlabs.client import ElevenLabs
     from elevenlabs import VoiceSettings
 
     el = ElevenLabs(api_key=settings.elevenlabs_api_key)
 
-    audio = el.text_to_speech.convert(
-        voice_id=voice_id,
-        text=script_text,
-        model_id="eleven_multilingual_v2",
-        voice_settings=VoiceSettings(
-            stability=stability,
-            similarity_boost=similarity,
-        ),
-    )
+    def _generate():
+        chunks = el.text_to_speech.convert(
+            voice_id=voice_id,
+            text=script_text,
+            model_id="eleven_multilingual_v2",
+            voice_settings=VoiceSettings(
+                stability=stability,
+                similarity_boost=similarity,
+            ),
+        )
+        return b"".join(chunks)
+
+    audio_bytes = await asyncio.to_thread(_generate)
 
     narration_path = out / "narration.mp3"
-    with open(narration_path, "wb") as f:
-        for chunk in audio:
-            f.write(chunk)
+    narration_path.write_bytes(audio_bytes)
 
     size_kb = round(narration_path.stat().st_size / 1024)
 

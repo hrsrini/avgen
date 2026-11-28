@@ -185,6 +185,7 @@ async def run(job: Job, ws_broadcast) -> Job:
     edit_plan = json.loads(plan_path.read_text())
     brand_manifest = json.loads(brand_path.read_text())
 
+    import asyncio
     for ratio in job.formats:
         if ratio not in RENDER_SIZES:
             continue
@@ -194,7 +195,9 @@ async def run(job: Job, ws_broadcast) -> Job:
             "ts": job.updated_at.isoformat(),
         })
         try:
-            final = _build_video_for_ratio(job, edit_plan, brand_manifest, ratio, out)
+            final = await asyncio.to_thread(
+                _build_video_for_ratio, job, edit_plan, brand_manifest, ratio, out
+            )
         except RuntimeError as e:
             job.status = JobStatus.failed
             job.error_log = str(e)

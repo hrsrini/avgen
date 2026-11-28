@@ -58,7 +58,9 @@ Distribute the script evenly across assets. Total duration should match the narr
 Return ONLY valid JSON — no markdown fences, no explanation.
 """
 
-    message = client.messages.create(
+    import asyncio
+    message = await asyncio.to_thread(
+        client.messages.create,
         model="claude-haiku-4-5-20251001",
         max_tokens=4096,
         messages=[{"role": "user", "content": prompt}],
