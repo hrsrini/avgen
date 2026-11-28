@@ -17,16 +17,22 @@ async def run(job: Job, ws_broadcast) -> Job:
 
     assets_dir = pkg / "assets"
     if not assets_dir.exists():
-        job.status = JobStatus.failed
-        job.error_log = "Missing assets/ directory"
-        job.save()
-        return job
+        assets_dir.mkdir()
 
-    # count image assets
     images = sorted([
         f for f in assets_dir.iterdir()
         if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
     ])
+
+    if not images:
+        job.status = JobStatus.failed
+        job.error_log = (
+            "No image files found in assets/. "
+            "Export your slides as PNG files (named slide-01.png, slide-02.png, etc.) "
+            "and re-upload the package zip."
+        )
+        job.save()
+        return job
 
     # read brief for asset_sequence
     brief_text = (pkg / "brief.md").read_text(encoding="utf-8")

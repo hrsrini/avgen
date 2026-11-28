@@ -281,6 +281,9 @@ async def upload_package(file: UploadFile = File(...)):
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_bytes(zf.read(member.filename))
 
+    # always ensure assets/ exists so ingest doesn't fail on empty packages
+    (dest / "assets").mkdir(exist_ok=True)
+
     # read brief to return metadata
     try:
         brief = _parse_brief(dest)
