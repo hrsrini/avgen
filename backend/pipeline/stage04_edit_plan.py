@@ -20,6 +20,17 @@ async def run(job: Job, ws_broadcast) -> Job:
     script_text = script_path.read_text(encoding="utf-8")
     assets = json.loads(manifest_path.read_text())
 
+    # stale manifest — re-scan assets folder directly
+    if not assets:
+        pkg = Path(job.package_path)
+        assets_dir = pkg / "assets"
+        if assets_dir.exists():
+            assets = sorted([
+                str(f) for f in assets_dir.iterdir()
+                if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+            ])
+            manifest_path.write_text(json.dumps(assets, indent=2))
+
     if not settings.anthropic_api_key:
         job.status = JobStatus.failed
         job.error_log = "ANTHROPIC_API_KEY not set — cannot generate edit plan."
