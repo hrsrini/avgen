@@ -129,6 +129,26 @@
   <div class="bg-gray-900 rounded-xl p-6 w-full max-w-md border border-gray-700">
     <h2 class="text-lg font-semibold mb-4">New Job</h2>
 
+    <!-- upload zone -->
+    <div id="upload-zone"
+      ondragover="event.preventDefault(); this.classList.add('border-blue-500','bg-blue-900/20')"
+      ondragleave="this.classList.remove('border-blue-500','bg-blue-900/20')"
+      ondrop="handleDrop(event)"
+      onclick="document.getElementById('zip-input').click()"
+      class="border-2 border-dashed border-gray-700 rounded-lg p-5 text-center cursor-pointer hover:border-gray-500 transition mb-4">
+      <p class="text-sm text-gray-400">Drop your package <span class="font-mono text-xs">.zip</span> here</p>
+      <p class="text-xs text-gray-600 mt-1">or click to browse</p>
+      <input type="file" id="zip-input" accept=".zip" class="hidden" onchange="handleFileInput(this)"/>
+    </div>
+    <div id="upload-status" class="hidden text-xs mb-3 px-3 py-2 rounded"></div>
+
+    <!-- divider -->
+    <div class="flex items-center gap-2 mb-4">
+      <div class="flex-1 h-px bg-gray-800"></div>
+      <span class="text-xs text-gray-600">or select existing</span>
+      <div class="flex-1 h-px bg-gray-800"></div>
+    </div>
+
     <label class="block text-xs text-gray-400 mb-1">Package folder</label>
     <select id="package-select"
       class="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm mb-1 focus:outline-none focus:border-blue-500">
@@ -454,6 +474,51 @@ async function startNewJob() {
     selectJob(job.job_id);
   } catch (e) {
     alert('Error starting job: ' + e.message);
+  }
+}
+
+// ── package upload ────────────────────────────────────────────────────────────
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('upload-zone').classList.remove('border-blue-500','bg-blue-900/20');
+  const file = e.dataTransfer.files[0];
+  if (file) uploadZip(file);
+}
+
+function handleFileInput(input) {
+  if (input.files[0]) uploadZip(input.files[0]);
+}
+
+async function uploadZip(file) {
+  const status = document.getElementById('upload-status');
+  status.className = 'text-xs mb-3 px-3 py-2 rounded bg-gray-800 text-gray-400';
+  status.classList.remove('hidden');
+  status.textContent = `Uploading ${file.name}…`;
+
+  const form = new FormData();
+  form.append('file', file);
+
+  try {
+    const res = await fetch('/api/upload-package', { method: 'POST', body: form });
+    const data = await res.json();
+
+    if (!res.ok) {
+      status.className = 'text-xs mb-3 px-3 py-2 rounded bg-red-900/40 text-red-400';
+      status.textContent = `Error: ${data.detail}`;
+      return;
+    }
+
+    status.className = 'text-xs mb-3 px-3 py-2 rounded bg-green-900/40 text-green-400';
+    status.textContent = `Uploaded: ${data.client} — ${data.title}`;
+
+    // refresh package list and auto-select the uploaded folder
+    await loadPackages();
+    const sel = document.getElementById('package-select');
+    sel.value = data.folder;
+    updatePackagePreview(data.folder);
+  } catch (e) {
+    status.className = 'text-xs mb-3 px-3 py-2 rounded bg-red-900/40 text-red-400';
+    status.textContent = 'Upload failed — check your connection.';
   }
 }
 

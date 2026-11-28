@@ -5,7 +5,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, BackgroundTasks, WebSocket, WebSocketDisconnect, HTTPException
+import zipfile
+import io
+from fastapi import FastAPI, BackgroundTasks, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -226,6 +228,71 @@ async def list_packages():
             except Exception:
                 pass
     return {"packages": packages}
+
+
+# ── package upload ────────────────────────────────────────────────────────────
+@app.post("/api/upload-package")
+async def upload_package(file: UploadFile = File(...)):
+    if not file.filename.endswith(".zip"):
+        raise HTTPException(400, "Only .zip files are accepted")
+
+    data = await file.read()
+    if len(data) > 500 * 1024 * 1024:
+        raise HTTPException(400, "Package zip must be under 500 MB")
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "File is not a valid zip archive")
+
+    names = zf.namelist()
+
+    # detect top-level folder (zip may or may not have one)
+    top_dirs = {n.split("/")[0] for n in names if n.strip()}
+    if len(top_dirs) == 1:
+        folder_name = top_dirs.pop()
+        prefix = folder_name + "/"
+    else:
+        # no common root — use zip filename as folder
+        folder_name = Path(file.filename).stem
+        prefix = ""
+
+    # validate required files exist inside zip
+    def _has(rel: str) -> bool:
+        return any(n == prefix + rel or n.endswith("/" + rel) for n in names)
+
+    if not _has("brief.md"):
+        raise HTTPException(400, "Zip must contain brief.md")
+    if not _has("brand.md"):
+        raise HTTPException(400, "Zip must contain brand.md")
+
+    dest = settings.packages_dir / folder_name
+    dest.mkdir(parents=True, exist_ok=True)
+
+    for member in zf.infolist():
+        if member.is_dir():
+            continue
+        rel_path = member.filename
+        if prefix and rel_path.startswith(prefix):
+            rel_path = rel_path[len(prefix):]
+        if not rel_path:
+            continue
+        out_file = dest / rel_path
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_bytes(zf.read(member.filename))
+
+    # read brief to return metadata
+    try:
+        brief = _parse_brief(dest)
+    except Exception:
+        brief = {}
+
+    return {
+        "folder": folder_name,
+        "client": brief.get("client", folder_name),
+        "title": brief.get("title", folder_name),
+        "job_id": brief.get("job_id", folder_name),
+    }
 
 
 # ── static frontend ───────────────────────────────────────────────────────────
