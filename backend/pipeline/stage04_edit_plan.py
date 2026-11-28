@@ -15,11 +15,11 @@ def _parse_script_segments(script_text: str, asset_names: list[str]) -> list[dic
     matches = list(re.finditer(pattern, script_text, re.MULTILINE | re.DOTALL))
 
     segments = []
-    for m in matches:
-        idx = int(m.group(1)) - 1  # 0-indexed
+    for pos, m in enumerate(matches):
+        if pos >= len(asset_names):
+            break
         text = m.group(2).strip()
-        if idx < len(asset_names):
-            segments.append({"index": idx, "asset": asset_names[idx], "text": text})
+        segments.append({"index": pos, "asset": asset_names[pos], "text": text})
 
     # Fallback: no headers — split the script proportionally by asset count
     if not segments:

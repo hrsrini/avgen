@@ -75,9 +75,9 @@ def _build_video_for_ratio(
         )
         slide_clips.append(clip_out)
 
-    # intro card
-    intro_clip = out / f"intro_{suffix}.mp4"
+    # intro — only if a branded video file was supplied
     if brand_manifest.get("has_intro") and brand_manifest.get("intro_path"):
+        intro_clip = out / f"intro_{suffix}.mp4"
         _ffmpeg(
             "-i", brand_manifest["intro_path"],
             "-vf", _scale_vf(w, h),
@@ -86,22 +86,10 @@ def _build_video_for_ratio(
             intro_clip,
         )
         slide_clips.insert(0, intro_clip)
-    else:
-        title_card = frames_dir / "title_card.png"
-        _ffmpeg(
-            "-loop", "1", "-i", title_card,
-            "-vf", _scale_vf(w, h),
-            "-t", "3", "-r", "25",
-            "-c:v", vcodec, "-preset", preset, "-crf", crf,
-            "-threads", threads, "-pix_fmt", "yuv420p",
-            intro_clip,
-        )
-        slide_clips.insert(0, intro_clip)
 
-    # outro card
-    outro_duration = brand_manifest.get("outro_duration", 5)
-    outro_clip = out / f"outro_{suffix}.mp4"
+    # outro — only if a branded video file was supplied
     if brand_manifest.get("has_outro") and brand_manifest.get("outro_path"):
+        outro_clip = out / f"outro_{suffix}.mp4"
         _ffmpeg(
             "-i", brand_manifest["outro_path"],
             "-vf", _scale_vf(w, h),
@@ -109,17 +97,7 @@ def _build_video_for_ratio(
             "-threads", threads, "-pix_fmt", "yuv420p",
             outro_clip,
         )
-    else:
-        outro_card = frames_dir / "outro_card.png"
-        _ffmpeg(
-            "-loop", "1", "-i", outro_card,
-            "-vf", _scale_vf(w, h),
-            "-t", str(outro_duration), "-r", "25",
-            "-c:v", vcodec, "-preset", preset, "-crf", crf,
-            "-threads", threads, "-pix_fmt", "yuv420p",
-            outro_clip,
-        )
-    slide_clips.append(outro_clip)
+        slide_clips.append(outro_clip)
 
     # concat all clips (video only)
     lines = "".join(f"file '{p}'\n" for p in slide_clips)
