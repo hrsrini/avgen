@@ -118,7 +118,14 @@ async def start_job(job_id: str, background_tasks: BackgroundTasks):
 
     output_path = settings.outputs_dir / job_id
     formats_raw = brief.get("output_formats", "[16:9]")
-    formats = [f.strip().strip("[]'\"") for f in formats_raw.split(",")]
+    # strip brackets, quotes, and trailing labels like " MP4"
+    formats = [
+        re.sub(r"[^0-9:]", "", f.strip().strip("[]'\""))
+        for f in formats_raw.split(",")
+        if re.search(r"\d+:\d+", f)
+    ]
+    if not formats:
+        formats = ["16:9"]
 
     job = Job(
         job_id=job_id,
@@ -248,13 +255,16 @@ async def upload_package(file: UploadFile = File(...)):
 
     names = zf.namelist()
 
-    # detect top-level folder (zip may or may not have one)
-    top_dirs = {n.split("/")[0] for n in names if n.strip()}
-    if len(top_dirs) == 1:
-        folder_name = top_dirs.pop()
+    # detect top-level folder — ignore macOS metadata dirs
+    _ignore_prefixes = {"__MACOSX", ".DS_Store", "__pycache__"}
+    real_tops = {
+        n.split("/")[0] for n in names
+        if n.strip() and n.split("/")[0] not in _ignore_prefixes
+    }
+    if len(real_tops) == 1:
+        folder_name = real_tops.pop()
         prefix = folder_name + "/"
     else:
-        # no common root — use zip filename as folder
         folder_name = Path(file.filename).stem
         prefix = ""
 
@@ -272,6 +282,9 @@ async def upload_package(file: UploadFile = File(...)):
 
     for member in zf.infolist():
         if member.is_dir():
+            continue
+        # skip macOS metadata
+        if any(part in _ignore_prefixes for part in member.filename.split("/")):
             continue
         rel_path = member.filename
         if prefix and rel_path.startswith(prefix):
