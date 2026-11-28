@@ -45,32 +45,6 @@ def _scale_vf(w: int, h: int) -> str:
     )
 
 
-# ── Ken Burns clip ─────────────────────────────────────────────────────────────
-
-def _ken_burns_clip(
-    frame_src: Path,
-    duration: float,
-    out: Path,
-    w: int, h: int,
-    vcodec: str, preset: str, crf: str, threads: str,
-) -> None:
-    """Encode a still image as a video clip with a subtle slow zoom-in."""
-    n_frames = max(int(duration * FPS), 1)
-    zoom_incr = round(0.08 / n_frames, 7)
-    vf = (
-        f"scale={int(w*1.15)}:{int(h*1.15)},"   # over-scale so zoom doesn't hit edges
-        f"zoompan=z='min(zoom+{zoom_incr},1.08)'"
-        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-        f":d={n_frames}:s={w}x{h}:fps={FPS}"
-    )
-    _ffmpeg(
-        "-loop", "1", "-i", frame_src,
-        "-vf", vf,
-        "-vframes", str(n_frames),
-        "-c:v", vcodec, "-preset", "fast",   # fast encode — xfade re-encodes at quality
-        "-crf", crf, "-threads", threads, "-pix_fmt", "yuv420p",
-        out,
-    )
 
 
 # ── xfade assembly ─────────────────────────────────────────────────────────────
@@ -197,7 +171,8 @@ def _build_video_for_ratio(
     slide_clips: list[Path] = []
     clip_durations: list[float] = []
 
-    # 1 — build one Ken Burns clip per scene
+    # 1 — build one static clip per scene, extended by CROSSFADE so the
+    #     dissolve consumes the extension rather than the narration window
     for scene in scenes:
         scene_num = scene["scene"]
         duration = float(scene.get("duration", 3))
@@ -206,9 +181,17 @@ def _build_video_for_ratio(
             frame_src = frames_dir / "title_card.png"
 
         clip_out = out / f"clip_{scene_num:03d}_{suffix}.mp4"
-        _ken_burns_clip(frame_src, duration, clip_out, w, h, vcodec, preset, crf, threads)
+        _ffmpeg(
+            "-loop", "1", "-i", frame_src,
+            "-vf", _scale_vf(w, h),
+            "-t", str(duration + CROSSFADE),
+            "-r", str(FPS),
+            "-c:v", vcodec, "-preset", preset, "-crf", crf,
+            "-threads", threads, "-pix_fmt", "yuv420p",
+            clip_out,
+        )
         slide_clips.append(clip_out)
-        clip_durations.append(duration)
+        clip_durations.append(duration + CROSSFADE)
 
     # 2 — optional branded intro / outro (video files only)
     if brand_manifest.get("has_intro") and brand_manifest.get("intro_path"):
