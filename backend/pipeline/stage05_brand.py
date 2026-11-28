@@ -102,7 +102,10 @@ async def run(job: Job, ws_broadcast) -> Job:
     has_logo = logo_path is not None and logo_path.exists()
     logo_position = brand.get("logo_position", "top-right")
     logo_opacity = float(brand.get("logo_opacity", 0.85))
-    logo_size = int(brand.get("logo_size", "120px").replace("px", ""))
+    try:
+        logo_size = int(brand.get("logo_size", "120px").replace("px", ""))
+    except ValueError:
+        logo_size = 120
 
     await ws_broadcast(job.job_id, {
         "type": "log", "step": 4, "label": "Brand",

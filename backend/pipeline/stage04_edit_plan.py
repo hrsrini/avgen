@@ -37,25 +37,29 @@ async def run(job: Job, ws_broadcast) -> Job:
     import anthropic
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
+    asset_list_str = "\n".join(f"  {i+1}. {name}" for i, name in enumerate(asset_names))
+
     prompt = f"""You are a video editor. Create a scene-by-scene edit plan mapping narration segments to visual assets.
 
 NARRATION SCRIPT:
 {script_text}
 
-AVAILABLE ASSETS (in order):
-{json.dumps(asset_names, indent=2)}
+AVAILABLE ASSETS — you MUST use ONLY these exact filenames, no others:
+{asset_list_str}
 
-Create an edit plan as a JSON array. Each scene object must have:
+Rules:
+- The "asset" field must be EXACTLY one of the filenames listed above — copy it character for character
+- Do NOT invent placeholder names like PLACEHOLDER_X — use the real filenames
+- Distribute scenes evenly: {len(asset_names)} assets, so roughly one asset per scene
 - scene: integer (1-indexed)
-- asset: filename string (from the assets list above)
-- start_time: float seconds from start of narration
+- asset: exact filename from the list above
+- start_time: float seconds from start
 - duration: float seconds this asset is shown
 - narration_segment: the script text spoken during this scene
 - transition: "fade" or "cut"
-- notes: brief note on what this scene shows
+- notes: brief description of what this scene shows
 
-Distribute the script evenly across assets. Total duration should match the narration length.
-Return ONLY valid JSON — no markdown fences, no explanation.
+Return ONLY a valid JSON array — no markdown fences, no explanation.
 """
 
     import asyncio
@@ -78,6 +82,11 @@ Return ONLY valid JSON — no markdown fences, no explanation.
         job.error_log = f"Edit plan JSON parse error: {e}\nRaw: {raw[:500]}"
         job.save()
         return job
+
+    # fallback: replace any asset name not in the manifest with a real one
+    for i, scene in enumerate(plan):
+        if scene.get("asset") not in asset_names:
+            scene["asset"] = asset_names[i % len(asset_names)]
 
     edit_plan = {
         "job_id": job.job_id,
