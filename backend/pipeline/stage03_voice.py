@@ -8,9 +8,10 @@ from ..config import settings
 def _parse_brand(brand_path: Path) -> dict:
     result = {}
     for line in brand_path.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^(\w+):\s*(.+)$", line.strip())
+        m = re.match(r"^([\w_]+):\s*(.+)$", line.strip())
         if m:
-            result[m.group(1)] = m.group(2).strip()
+            val = m.group(2).split("#")[0].strip()
+            result[m.group(1)] = val
     return result
 
 
