@@ -1,4 +1,6 @@
 from __future__ import annotations
+import asyncio
+import json
 import re
 from pathlib import Path
 from ..models import Job, JobStatus
@@ -34,9 +36,10 @@ async def run(job: Job, ws_broadcast) -> Job:
     voice_id = brand.get("voice_id", "pNInz6obpgDQGcFmaJgB")
     stability = float(brand.get("voice_stability", 0.5))
     similarity = float(brand.get("voice_similarity", 0.75))
-    speed = float(brand.get("voice_speed", 1.0))
 
-    script_text = script_path.read_text(encoding="utf-8").strip()
+    # Strip ## slide-NN section headers before sending to TTS
+    raw_script = script_path.read_text(encoding="utf-8")
+    script_text = re.sub(r"^## slide-\d+\s*\n", "", raw_script, flags=re.MULTILINE).strip()
 
     await ws_broadcast(job.job_id, {
         "type": "log", "step": 2, "label": "Voice",
@@ -44,7 +47,6 @@ async def run(job: Job, ws_broadcast) -> Job:
         "ts": job.updated_at.isoformat(),
     })
 
-    import asyncio
     from elevenlabs.client import ElevenLabs
     from elevenlabs import VoiceSettings
 
@@ -69,13 +71,47 @@ async def run(job: Job, ws_broadcast) -> Job:
 
     size_kb = round(narration_path.stat().st_size / 1024)
 
-    job.current_step = 2
-    job.save()
-
     await ws_broadcast(job.job_id, {
         "type": "log", "step": 2, "label": "Voice",
-        "message": f"Narration generated ({size_kb} KB).",
+        "message": f"Narration generated ({size_kb} KB). Running Scribe for word timestamps…",
         "ts": job.updated_at.isoformat(),
     })
+
+    # Run Scribe to get word-level timestamps — saves scribe.json for stage 04
+    def _scribe():
+        resp = el.speech_to_text.convert(
+            file=open(str(narration_path), "rb"),
+            model_id="scribe_v1",
+            timestamps_granularities=["word"],
+        )
+        words = []
+        for w in (resp.words or []):
+            words.append({
+                "word": w.word,
+                "start": float(w.start) if w.start is not None else 0.0,
+                "end": float(w.end) if w.end is not None else 0.0,
+                "type": w.type if hasattr(w, "type") else "word",
+            })
+        return {"words": words}
+
+    try:
+        scribe_data = await asyncio.to_thread(_scribe)
+        (out / "scribe.json").write_text(json.dumps(scribe_data, indent=2))
+        word_count = len([w for w in scribe_data["words"] if w.get("type") == "word"])
+        await ws_broadcast(job.job_id, {
+            "type": "log", "step": 2, "label": "Voice",
+            "message": f"Scribe complete — {word_count} words timestamped.",
+            "ts": job.updated_at.isoformat(),
+        })
+    except Exception as e:
+        # Non-fatal — stage 04 falls back to proportional word-count timing
+        await ws_broadcast(job.job_id, {
+            "type": "log", "step": 2, "label": "Voice",
+            "message": f"Scribe unavailable ({e!s:.80}), will use proportional timing.",
+            "ts": job.updated_at.isoformat(),
+        })
+
+    job.current_step = 2
+    job.save()
 
     return job

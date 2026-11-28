@@ -59,16 +59,21 @@ async def run(job: Job, ws_broadcast) -> Job:
             if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
         )
 
+    n = len(slide_paths)
+    headers = "\n".join(f"## slide-{i+1:02d}" for i in range(n))
+
     # build multi-modal content: brief + each slide image
     intro = (
         f"You are a professional video scriptwriter creating narration for a corporate explainer video.\n\n"
         f"BRIEF:\n{brief_text}\n\n"
         f"BRAND TONE:\n{brand_text}\n\n"
-        f"Below are {len(slide_paths)} presentation slides in sequence. "
-        f"Write narration that speaks directly to what is visible in each slide, in order. "
-        f"Cover each slide in roughly equal time. "
+        f"I am showing you {n} presentation slides. "
+        f"Write the narration as exactly {n} sections using these headers in order:\n{headers}\n\n"
+        f"Under each header write ONLY the spoken narration for that slide — "
+        f"what a presenter would say while that slide is on screen. "
+        f"Longer slides with more content get more words; simple title/CTA slides get fewer. "
         f"Match the tone, audience, and length_target from the brief. "
-        f"Output ONLY the spoken narration — no slide labels, no stage directions, no markdown."
+        f"Output ONLY the headers and narration text — no stage directions, no extra markdown."
     )
     content: list[dict] = [{"type": "text", "text": intro}]
 

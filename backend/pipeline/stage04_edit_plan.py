@@ -1,22 +1,107 @@
 from __future__ import annotations
-import asyncio
-import base64
-import io
 import json
 import re
+import subprocess
 from pathlib import Path
 from ..models import Job, JobStatus
-from ..config import settings
 
 
-def _encode_slide(path: Path, max_dim: int = 768) -> tuple[str, str]:
-    from PIL import Image
-    img = Image.open(path).convert("RGB")
-    if max(img.size) > max_dim:
-        img.thumbnail((max_dim, max_dim), Image.LANCZOS)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=80)
-    return base64.b64encode(buf.getvalue()).decode(), "image/jpeg"
+def _parse_script_segments(script_text: str, asset_names: list[str]) -> list[dict]:
+    """
+    Split script.md into one segment per ## slide-NN header.
+    Falls back to proportional word-count split if no headers found.
+    """
+    pattern = r"^## slide-(\d+)\s*\n(.*?)(?=^## slide-\d+|\Z)"
+    matches = list(re.finditer(pattern, script_text, re.MULTILINE | re.DOTALL))
+
+    segments = []
+    for m in matches:
+        idx = int(m.group(1)) - 1  # 0-indexed
+        text = m.group(2).strip()
+        if idx < len(asset_names):
+            segments.append({"index": idx, "asset": asset_names[idx], "text": text})
+
+    # Fallback: no headers — split the script proportionally by asset count
+    if not segments:
+        words = script_text.split()
+        per_slide = max(1, len(words) // max(len(asset_names), 1))
+        for i, asset in enumerate(asset_names):
+            start = i * per_slide
+            end = start + per_slide if i < len(asset_names) - 1 else len(words)
+            segments.append({"index": i, "asset": asset, "text": " ".join(words[start:end])})
+
+    # Pad or trim to match asset count
+    while len(segments) < len(asset_names):
+        i = len(segments)
+        segments.append({"index": i, "asset": asset_names[i], "text": ""})
+    segments = segments[: len(asset_names)]
+
+    return segments
+
+
+def _assign_timing(segments: list[dict], scribe_path: Path, narration_path: Path) -> list[dict]:
+    """
+    Assign audio_start / audio_end to each segment.
+    If scribe.json exists: allocate Scribe words proportionally to script word counts,
+    then snap to exact word-boundary timestamps.
+    If not: use ffprobe total duration with proportional word-count split.
+    """
+    word_counts = [max(1, len(s["text"].split())) for s in segments]
+    total_seg_words = sum(word_counts)
+
+    if scribe_path.exists():
+        scribe_data = json.loads(scribe_path.read_text())
+        scribe_words = [w for w in scribe_data.get("words", []) if w.get("type") == "word"]
+    else:
+        scribe_words = []
+
+    if scribe_words:
+        total_sw = len(scribe_words)
+        timed = []
+        word_idx = 0
+        for i, (seg, wc) in enumerate(zip(segments, word_counts)):
+            alloc = round(wc / total_seg_words * total_sw)
+            end_idx = min(word_idx + max(alloc, 1), total_sw)
+            if i == len(segments) - 1:
+                end_idx = total_sw
+
+            audio_start = float(scribe_words[word_idx]["start"]) if word_idx < total_sw else float(scribe_words[-1]["end"])
+            audio_end = float(scribe_words[end_idx - 1]["end"]) if end_idx > 0 else audio_start + 5.0
+
+            timed.append({
+                **seg,
+                "audio_start": round(audio_start, 3),
+                "audio_end": round(audio_end, 3),
+                "duration": round(audio_end - audio_start, 3),
+            })
+            word_idx = end_idx
+        return timed
+
+    # No Scribe — use ffprobe for total duration, then proportional split
+    total_dur = 60.0
+    if narration_path.exists():
+        try:
+            r = subprocess.run(
+                ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+                 "-of", "csv=p=0", str(narration_path)],
+                capture_output=True, text=True, timeout=10,
+            )
+            total_dur = float(r.stdout.strip())
+        except Exception:
+            pass
+
+    timed = []
+    t = 0.0
+    for seg, wc in zip(segments, word_counts):
+        dur = round(wc / total_seg_words * total_dur, 3)
+        timed.append({
+            **seg,
+            "audio_start": round(t, 3),
+            "audio_end": round(t + dur, 3),
+            "duration": dur,
+        })
+        t += dur
+    return timed
 
 
 async def run(job: Job, ws_broadcast) -> Job:
@@ -33,7 +118,7 @@ async def run(job: Job, ws_broadcast) -> Job:
     script_text = script_path.read_text(encoding="utf-8")
     assets = json.loads(manifest_path.read_text())
 
-    # stale manifest — re-scan assets folder directly
+    # stale manifest — re-scan
     if not assets:
         pkg = Path(job.package_path)
         assets_dir = pkg / "assets"
@@ -44,14 +129,7 @@ async def run(job: Job, ws_broadcast) -> Job:
             ])
             manifest_path.write_text(json.dumps(assets, indent=2))
 
-    if not settings.anthropic_api_key:
-        job.status = JobStatus.failed
-        job.error_log = "ANTHROPIC_API_KEY not set — cannot generate edit plan."
-        job.save()
-        return job
-
-    asset_paths = [Path(a) for a in assets if Path(a).exists()]
-    asset_names = [p.name for p in asset_paths]
+    asset_names = [Path(a).name for a in assets]
 
     if not asset_names:
         job.status = JobStatus.failed
@@ -61,95 +139,44 @@ async def run(job: Job, ws_broadcast) -> Job:
 
     await ws_broadcast(job.job_id, {
         "type": "log", "step": 3, "label": "Edit Plan",
-        "message": f"Building edit plan for {len(asset_names)} asset(s)…",
+        "message": f"Mapping {len(asset_names)} slides to Scribe timestamps…",
         "ts": job.updated_at.isoformat(),
     })
 
-    # build vision content: narration + all slides
-    asset_list_str = "\n".join(f"  {i+1}. {name}" for i, name in enumerate(asset_names))
-    intro = (
-        f"You are a video editor creating a scene-by-scene edit plan.\n\n"
-        f"NARRATION SCRIPT:\n{script_text}\n\n"
-        f"AVAILABLE SLIDES (use ONLY these exact filenames):\n{asset_list_str}\n\n"
-        f"I am showing you each slide image so you can see its content and match it "
-        f"to the most relevant narration segment."
-    )
-    content: list[dict] = [{"type": "text", "text": intro}]
+    segments = _parse_script_segments(script_text, asset_names)
+    timed = _assign_timing(segments, out / "scribe.json", out / "narration.mp3")
 
-    for i, slide_path in enumerate(asset_paths):
-        try:
-            b64, mime = _encode_slide(slide_path)
-            content.append({
-                "type": "image",
-                "source": {"type": "base64", "media_type": mime, "data": b64},
-            })
-        except Exception:
-            pass
-        content.append({"type": "text", "text": f"[Slide {i + 1}: {slide_path.name}]"})
-
-    instructions = f"""
-Now create the edit plan. Rules:
-- Divide the narration into {len(asset_names)} segments, one per slide
-- Match each narration segment to the slide whose visual content best supports it
-- The "asset" field MUST be exactly one of the filenames listed above — copy it character for character
-- Do NOT invent placeholder names
-- scene: integer (1-indexed)
-- asset: exact filename from the list
-- start_time: float seconds from start (cumulative)
-- duration: float seconds for this scene (narration length / number of scenes)
-- narration_segment: the portion of the script spoken during this scene
-- transition: "fade" or "cut"
-- notes: one sentence describing what this slide shows
-
-Return ONLY a valid JSON array — no markdown fences, no explanation.
-"""
-    content.append({"type": "text", "text": instructions})
-
-    import anthropic
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-
-    def _generate():
-        return client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=4096,
-            messages=[{"role": "user", "content": content}],
-        )
-
-    message = await asyncio.to_thread(_generate)
-
-    raw = message.content[0].text.strip()
-    raw = re.sub(r"^```[a-z]*\n?", "", raw)
-    raw = re.sub(r"\n?```$", "", raw)
-
-    try:
-        plan = json.loads(raw)
-    except json.JSONDecodeError as e:
-        job.status = JobStatus.failed
-        job.error_log = f"Edit plan JSON parse error: {e}\nRaw: {raw[:500]}"
-        job.save()
-        return job
-
-    # safety fallback: replace any asset name not in the manifest
-    for i, scene in enumerate(plan):
-        if scene.get("asset") not in asset_names:
-            scene["asset"] = asset_names[i % len(asset_names)]
+    scenes = [
+        {
+            "scene": seg["index"] + 1,
+            "asset": seg["asset"],
+            "audio_start": seg["audio_start"],
+            "audio_end": seg["audio_end"],
+            "start_time": seg["audio_start"],
+            "duration": seg["duration"],
+            "narration_segment": seg["text"],
+            "transition": "fade",
+            "notes": "",
+        }
+        for seg in timed
+    ]
 
     edit_plan = {
         "job_id": job.job_id,
-        "scenes": plan,
-        "total_scenes": len(plan),
-        "assets_used": len(set(s.get("asset") for s in plan)),
+        "scenes": scenes,
+        "total_scenes": len(scenes),
+        "assets_used": len(set(s["asset"] for s in scenes)),
     }
     (out / "edit_plan.json").write_text(json.dumps(edit_plan, indent=2))
 
-    # halt for human approval
     job.status = JobStatus.awaiting_approval
     job.current_step = 3
     job.save()
 
+    total_dur = round(sum(s["duration"] for s in scenes), 1)
     await ws_broadcast(job.job_id, {
         "type": "log", "step": 3, "label": "Edit Plan",
-        "message": f"Edit plan ready — {len(plan)} scenes across {len(assets)} assets.",
+        "message": f"Edit plan ready — {len(scenes)} scenes, {total_dur}s total. Awaiting approval.",
         "ts": job.updated_at.isoformat(),
     })
 
