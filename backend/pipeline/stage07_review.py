@@ -24,55 +24,57 @@ def _probe_video(path: Path) -> dict:
 
 async def run(job: Job, ws_broadcast) -> Job:
     out = Path(job.output_path)
-
-    ratio_map = {"16:9": "16x9", "9:16": "9x16"}
-    outputs = []
+    outputs: list[OutputFile] = []
     qc = {"job_id": job.job_id, "checks": []}
 
-    for ratio in job.formats:
-        suffix = ratio_map.get(ratio, ratio.replace(":", "x"))
-        final = out / f"final-{suffix}.mp4"
+    # ── video files ───────────────────────────────────────────────────────────
+    for ratio, suffix in [("16:9", "16x9")]:
+        for name in [f"final-{suffix}.mp4", f"final-{suffix}-captioned.mp4"]:
+            p = out / name
+            if not p.exists():
+                if name == f"final-{suffix}.mp4":
+                    qc["checks"].append({"file": name, "status": "missing"})
+                continue
 
-        if not final.exists():
-            qc["checks"].append({"file": final.name, "status": "missing"})
-            continue
+            size_mb = round(p.stat().st_size / 1_048_576, 2)
+            probe = _probe_video(p)
+            check = {
+                "file": name,
+                "status": "ok",
+                "size_mb": size_mb,
+                "width": probe.get("width"),
+                "height": probe.get("height"),
+                "duration_s": probe.get("duration"),
+                "codec": probe.get("codec_name"),
+            }
+            if size_mb < 0.1:
+                check["status"] = "warn"
+                check["warning"] = "File suspiciously small"
 
-        size_mb = round(final.stat().st_size / 1_048_576, 2)
-        probe = _probe_video(final)
+            qc["checks"].append(check)
+            outputs.append(OutputFile(filename=name, ratio=ratio, size_mb=size_mb))
 
-        check = {
-            "file": final.name,
-            "status": "ok",
-            "size_mb": size_mb,
-            "width": probe.get("width"),
-            "height": probe.get("height"),
-            "duration_s": probe.get("duration"),
-            "codec": probe.get("codec_name"),
-        }
+            await ws_broadcast(job.job_id, {
+                "type": "log", "step": 6, "label": "Review",
+                "message": f"{name} — {size_mb} MB, {probe.get('width')}×{probe.get('height')}, {probe.get('duration')}s",
+                "ts": job.updated_at.isoformat(),
+            })
 
-        # basic sanity checks
-        if size_mb < 0.1:
-            check["status"] = "warn"
-            check["warning"] = "File suspiciously small"
-
-        qc["checks"].append(check)
-        outputs.append(OutputFile(
-            filename=final.name,
-            ratio=ratio,
-            ready=True,
-            size_mb=size_mb,
-        ))
-
-        await ws_broadcast(job.job_id, {
-            "type": "log", "step": 6, "label": "Review",
-            "message": f"{final.name} — {size_mb} MB, {probe.get('width')}x{probe.get('height')}",
-            "ts": job.updated_at.isoformat(),
-        })
+    # ── SRT + transcript ──────────────────────────────────────────────────────
+    for fname in ("subtitles.srt", "transcript.txt"):
+        p = out / fname
+        if p.exists():
+            size_mb = round(p.stat().st_size / 1_048_576, 4)
+            outputs.append(OutputFile(filename=fname, size_mb=size_mb))
+            qc["checks"].append({"file": fname, "status": "ok", "size_mb": size_mb})
+            await ws_broadcast(job.job_id, {
+                "type": "log", "step": 6, "label": "Review",
+                "message": f"{fname} ready ({round(p.stat().st_size / 1024)}KB)",
+                "ts": job.updated_at.isoformat(),
+            })
 
     (out / "qc_report.json").write_text(json.dumps(qc, indent=2))
-
     job.outputs = outputs
     job.current_step = 6
     job.save()
-
     return job

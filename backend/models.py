@@ -15,8 +15,8 @@ class JobStatus(str, Enum):
 
 class OutputFile(BaseModel):
     filename: str
-    ratio: str
-    ready: bool
+    ratio: str = ""
+    ready: bool = True
     size_mb: float | None = None
 
 

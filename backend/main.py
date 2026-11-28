@@ -87,14 +87,19 @@ def _parse_brief(package_path: Path) -> dict:
 def _scan_outputs(job: Job) -> list[OutputFile]:
     out_dir = Path(job.output_path)
     files = []
-    for ratio, name in [("16:9", "final-16x9.mp4"), ("9:16", "final-9x16.mp4")]:
+    for ratio, name in [("16:9", "final-16x9.mp4"), ("16:9", "final-16x9-captioned.mp4")]:
+        p = out_dir / name
+        if p.exists():
+            files.append(OutputFile(
+                filename=name, ratio=ratio,
+                size_mb=round(p.stat().st_size / 1_048_576, 2),
+            ))
+    for name in ("subtitles.srt", "transcript.txt"):
         p = out_dir / name
         if p.exists():
             files.append(OutputFile(
                 filename=name,
-                ratio=ratio,
-                ready=True,
-                size_mb=round(p.stat().st_size / 1_048_576, 2),
+                size_mb=round(p.stat().st_size / 1_048_576, 4),
             ))
     return files
 
@@ -124,14 +129,7 @@ async def start_job(job_id: str, background_tasks: BackgroundTasks):
         raise HTTPException(400, str(e))
 
     output_path = settings.outputs_dir / job_id
-    formats_raw = brief.get("output_formats", "[16:9]")
-    formats = []
-    for f in formats_raw.split(","):
-        m = re.search(r"(\d+:\d+)", f)
-        if m:
-            formats.append(m.group(1))
-    if not formats:
-        formats = ["16:9"]
+    formats = ["16:9"]   # 16:9 only — 9:16 dropped
 
     job = Job(
         job_id=job_id,

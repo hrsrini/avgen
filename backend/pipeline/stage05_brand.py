@@ -174,6 +174,8 @@ async def run(job: Job, ws_broadcast) -> Job:
     except ValueError:
         outro_duration = 5
 
+    captions_raw = brand.get("captions", "none").lower().strip()
+
     # write brand manifest for renderer
     manifest = {
         "has_intro": has_intro,
@@ -187,6 +189,7 @@ async def run(job: Job, ws_broadcast) -> Job:
         "subtitle_color": brand.get("subtitle_color", "#ffffff"),
         "subtitle_font_size": int(brand.get("subtitle_font_size", 28)),
         "subtitle_position": subtitle_position,
+        "captions": captions_raw if captions_raw in ("none", "burn") else "none",
     }
     (out / "brand_manifest.json").write_text(json.dumps(manifest, indent=2))
 
