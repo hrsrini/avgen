@@ -1,6 +1,7 @@
 from __future__ import annotations
 import asyncio
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -63,16 +64,22 @@ async def websocket_endpoint(websocket: WebSocket, job_id: str):
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 def _parse_brief(package_path: Path) -> dict:
-    import re
     brief_file = package_path / "brief.md"
     if not brief_file.exists():
         raise FileNotFoundError(f"brief.md not found in {package_path}")
     text = brief_file.read_text(encoding="utf-8")
     result = {}
     for line in text.splitlines():
-        m = re.match(r"^([\w_]+):\s*(.+)$", line.strip())
+        stripped = line.strip()
+        # skip blank lines, comments, YAML block indicators, list items, indented continuation
+        if not stripped or stripped.startswith("#") or stripped.startswith("-") or line.startswith(" "):
+            continue
+        m = re.match(r"^([\w_]+):\s*(.+)$", stripped)
         if m:
             val = m.group(2).split("#")[0].strip().strip('"\'')
+            # skip YAML block scalar markers
+            if val in ("|", ">", "|-", ">-"):
+                continue
             result[m.group(1)] = val
     return result
 
