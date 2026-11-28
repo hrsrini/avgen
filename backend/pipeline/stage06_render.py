@@ -186,9 +186,14 @@ async def run(job: Job, ws_broadcast) -> Job:
     brand_manifest = json.loads(brand_path.read_text())
 
     import asyncio
-    for ratio in job.formats:
-        if ratio not in RENDER_SIZES:
-            continue
+    valid_formats = [r for r in job.formats if r in RENDER_SIZES]
+    if not valid_formats:
+        job.status = JobStatus.failed
+        job.error_log = f"No valid output formats found. Got {job.formats}, expected values like '16:9' or '9:16'."
+        job.save()
+        return job
+
+    for ratio in valid_formats:
         await ws_broadcast(job.job_id, {
             "type": "log", "step": 5, "label": "Render",
             "message": f"Rendering {ratio}…",
