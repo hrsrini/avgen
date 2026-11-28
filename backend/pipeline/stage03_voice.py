@@ -10,7 +10,7 @@ def _parse_brand(brand_path: Path) -> dict:
     for line in brand_path.read_text(encoding="utf-8").splitlines():
         m = re.match(r"^([\w_]+):\s*(.+)$", line.strip())
         if m:
-            val = m.group(2).split("#")[0].strip()
+            val = m.group(2).split("#")[0].strip().strip('"\'')
             result[m.group(1)] = val
     return result
 
