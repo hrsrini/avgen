@@ -125,12 +125,11 @@ async def start_job(job_id: str, background_tasks: BackgroundTasks):
 
     output_path = settings.outputs_dir / job_id
     formats_raw = brief.get("output_formats", "[16:9]")
-    # strip brackets, quotes, and trailing labels like " MP4"
-    formats = [
-        re.sub(r"[^0-9:]", "", f.strip().strip("[]'\""))
-        for f in formats_raw.split(",")
-        if re.search(r"\d+:\d+", f)
-    ]
+    formats = []
+    for f in formats_raw.split(","):
+        m = re.search(r"(\d+:\d+)", f)
+        if m:
+            formats.append(m.group(1))
     if not formats:
         formats = ["16:9"]
 
