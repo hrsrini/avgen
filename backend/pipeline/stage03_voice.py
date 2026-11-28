@@ -56,7 +56,6 @@ async def run(job: Job, ws_broadcast) -> Job:
         voice_settings=VoiceSettings(
             stability=stability,
             similarity_boost=similarity,
-            speed=speed,
         ),
     )
 
