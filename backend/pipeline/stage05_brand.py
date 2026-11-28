@@ -105,18 +105,20 @@ async def run(job: Job, ws_broadcast) -> Job:
     frames_dir = out / "frames"
     frames_dir.mkdir(exist_ok=True)
 
-    # resolve intro / outro
+    # resolve intro / outro — treat "false"/"none"/"no" as absent
+    _falsy = {"none", "false", "no", ""}
     intro_val = brand.get("intro", "none").strip().lower()
     outro_val = brand.get("outro", "none").strip().lower()
 
-    has_intro = intro_val != "none" and (pkg / brand.get("intro", "")).exists()
-    has_outro = outro_val != "none" and (pkg / brand.get("outro", "")).exists()
+    has_intro = intro_val not in _falsy and (pkg / brand.get("intro", "")).exists()
+    has_outro = outro_val not in _falsy and (pkg / brand.get("outro", "")).exists()
 
-    # logo
+    # logo — treat "none"/"false"/"no" as absent
     logo_val = brand.get("logo", "none").strip().lower()
-    logo_path = pkg / brand.get("logo", "") if logo_val != "none" else None
+    logo_path = pkg / brand.get("logo", "") if logo_val not in _falsy else None
     has_logo = logo_path is not None and logo_path.exists()
-    logo_position = brand.get("logo_position", "top-right")
+    # normalise underscore variants e.g. bottom_left → bottom-left
+    logo_position = brand.get("logo_position", "top-right").replace("_", "-")
     logo_opacity = float(brand.get("logo_opacity", 0.85))
     try:
         logo_size = int(brand.get("logo_size", "120px").replace("px", ""))
@@ -158,19 +160,33 @@ async def run(job: Job, ws_broadcast) -> Job:
         outro_card = frames_dir / "outro_card.png"
         _make_title_card(brand, "Thank you", outro_card, (1920, 1080))
 
+    # normalise color_grade — only accept known values
+    _valid_grades = {"corporate", "warm", "cool", "none"}
+    raw_grade = brand.get("color_grade", "none").lower().replace("_", "-")
+    color_grade = raw_grade if raw_grade in _valid_grades else "none"
+
+    # normalise subtitle_position
+    raw_pos = brand.get("subtitle_position", "bottom").lower()
+    subtitle_position = "bottom" if "bottom" in raw_pos else "top"
+
+    try:
+        outro_duration = int(brand.get("outro_duration", 5))
+    except ValueError:
+        outro_duration = 5
+
     # write brand manifest for renderer
     manifest = {
         "has_intro": has_intro,
         "intro_path": str(pkg / brand.get("intro", "")) if has_intro else None,
         "has_outro": has_outro,
         "outro_path": str(pkg / brand.get("outro", "")) if has_outro else None,
-        "outro_duration": int(brand.get("outro_duration", 5)),
+        "outro_duration": outro_duration,
         "transition_style": brand.get("transition_style", "fade"),
-        "color_grade": brand.get("color_grade", "none"),
-        "bg_music": str(pkg / brand.get("bg_music", "")) if brand.get("bg_music", "none").lower() != "none" else None,
+        "color_grade": color_grade,
+        "bg_music": str(pkg / brand.get("bg_music", "")) if brand.get("bg_music", "none").lower() not in _falsy else None,
         "subtitle_color": brand.get("subtitle_color", "#ffffff"),
         "subtitle_font_size": int(brand.get("subtitle_font_size", 28)),
-        "subtitle_position": brand.get("subtitle_position", "bottom"),
+        "subtitle_position": subtitle_position,
     }
     (out / "brand_manifest.json").write_text(json.dumps(manifest, indent=2))
 
