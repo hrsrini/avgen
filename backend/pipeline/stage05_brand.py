@@ -16,9 +16,25 @@ def _parse_brand(brand_path: Path) -> dict:
     return result
 
 
-def _hex_to_rgb(hex_color: str) -> tuple:
-    h = hex_color.lstrip("#")
-    return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+NAMED_COLORS = {
+    "white": "#ffffff", "off-white": "#f5f5f0", "black": "#000000",
+    "navy": "#001f3f", "blue": "#0074d9", "gray": "#aaaaaa",
+    "grey": "#aaaaaa", "red": "#ff4136", "green": "#2ecc40",
+}
+
+def _hex_to_rgb(hex_color: str, fallback: str = "#09090b") -> tuple:
+    color = hex_color.strip().lower()
+    if color in NAMED_COLORS:
+        color = NAMED_COLORS[color]
+    h = color.lstrip("#")
+    if len(h) == 3:
+        h = h[0]*2 + h[1]*2 + h[2]*2
+    if len(h) != 6:
+        h = fallback.lstrip("#")
+    try:
+        return tuple(int(h[i:i+2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return tuple(int(fallback.lstrip("#")[i:i+2], 16) for i in (0, 2, 4))
 
 
 def _make_title_card(brand: dict, title: str, out_path: Path, size: tuple):
