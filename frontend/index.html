@@ -24,6 +24,10 @@
     .step-active { @apply bg-blue-500 animate-pulse; }
     .step-wait  { @apply bg-gray-600; }
     .step-fail  { @apply bg-red-500; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner { display:inline-block; width:12px; height:12px; border:2px solid #3b82f6;
+               border-top-color:transparent; border-radius:50%;
+               animation: spin 0.8s linear infinite; vertical-align:middle; }
   </style>
 </head>
 <body class="text-gray-100 min-h-screen font-sans">
@@ -78,8 +82,18 @@
 
       <!-- pipeline timeline -->
       <div class="bg-gray-900 rounded-xl p-5 mb-6">
-        <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Pipeline</h2>
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Pipeline</h2>
+          <div id="pipeline-meta" class="hidden flex items-center gap-3 text-xs text-gray-500">
+            <span id="elapsed-timer"></span>
+            <span id="stage-eta" class="text-blue-400"></span>
+          </div>
+        </div>
         <div class="flex items-center gap-0" id="pipeline-steps"></div>
+        <div id="active-stage-label" class="hidden mt-3 flex items-center gap-2 text-sm text-blue-300">
+          <span class="spinner"></span>
+          <span id="active-stage-text"></span>
+        </div>
       </div>
 
       <!-- log -->
@@ -180,8 +194,20 @@ let jobs = [];
 let selectedJobId = null;
 let ws = null;
 let packages = [];
+let elapsedInterval = null;
 
 const STEPS = ["Ingest","Script","Voice","Edit Plan","Brand","Render","Review"];
+
+// typical duration in seconds per stage
+const STEP_DURATIONS = {
+  0: { label: "Ingest",    est: 5,   desc: "Validating package…" },
+  1: { label: "Script",    est: 20,  desc: "Generating narration script with Claude…" },
+  2: { label: "Voice",     est: 45,  desc: "Converting script to speech with ElevenLabs…" },
+  3: { label: "Edit Plan", est: 20,  desc: "Building scene edit plan with Claude…" },
+  4: { label: "Brand",     est: 15,  desc: "Applying brand assets to frames…" },
+  5: { label: "Render",    est: 90,  desc: "Rendering MP4 with ffmpeg — this takes a minute…" },
+  6: { label: "Review",    est: 5,   desc: "Running quality checks…" },
+};
 
 const STATUS_COLORS = {
   pending:           "bg-gray-700 text-gray-300",
@@ -260,6 +286,7 @@ function renderJobDetail(job) {
   badge.className = `px-3 py-1 rounded-full text-xs font-semibold ${STATUS_COLORS[job.status] || ''}`;
 
   renderPipelineSteps(job);
+  updateElapsedTimer(job);
 
   // approval panel
   const approvalPanel = document.getElementById('approval-panel');
@@ -475,6 +502,48 @@ async function startNewJob() {
   } catch (e) {
     alert('Error starting job: ' + e.message);
   }
+}
+
+// ── elapsed timer & stage ETA ─────────────────────────────────────────────────
+function updateElapsedTimer(job) {
+  if (elapsedInterval) { clearInterval(elapsedInterval); elapsedInterval = null; }
+
+  const meta = document.getElementById('pipeline-meta');
+  const activeLabel = document.getElementById('active-stage-label');
+  const activeText = document.getElementById('active-stage-text');
+  const etaEl = document.getElementById('stage-eta');
+
+  const isRunning = job.status === 'in_progress';
+  const isApproval = job.status === 'awaiting_approval';
+
+  if (!isRunning && !isApproval) {
+    meta.classList.add('hidden');
+    activeLabel.classList.add('hidden');
+    return;
+  }
+
+  meta.classList.remove('hidden');
+
+  const startTime = new Date(job.updated_at);
+  const stepInfo = STEP_DURATIONS[job.current_step] || {};
+
+  if (isRunning) {
+    activeLabel.classList.remove('hidden');
+    activeText.textContent = stepInfo.desc || `Running ${STEPS[job.current_step]}…`;
+    etaEl.textContent = stepInfo.est ? `~${stepInfo.est}s estimated` : '';
+  } else {
+    activeLabel.classList.add('hidden');
+    etaEl.textContent = 'Waiting for your approval';
+  }
+
+  function tick() {
+    const secs = Math.floor((Date.now() - startTime.getTime()) / 1000);
+    const m = Math.floor(secs / 60), s = secs % 60;
+    document.getElementById('elapsed-timer').textContent =
+      `${m > 0 ? m + 'm ' : ''}${s}s elapsed`;
+  }
+  tick();
+  if (isRunning) elapsedInterval = setInterval(tick, 1000);
 }
 
 // ── package upload ────────────────────────────────────────────────────────────
